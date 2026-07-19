@@ -1,13 +1,13 @@
-﻿using System.Linq;
+﻿using Microsoft.Win32;
+using NAudio.Wave;
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Microsoft.Win32;
-using NAudio.Wave;
+using tab_trainer.Controls;
 using tab_trainer.Data;
 using tab_trainer.Models;
 using tab_trainer.Services;
@@ -26,8 +26,6 @@ namespace tab_trainer
         private double _notePosition = 650;
         private double _smoothedInputLevel;
         private Song? _loadedSong;
-        private readonly List<SongNote> _playableNotes = new();
-        private int _currentNoteIndex;
         private readonly GuitarProService _guitarProService = new();
 
         public MainWindow()
@@ -224,12 +222,9 @@ namespace tab_trainer
                 return;
             }
 
-            _notePosition = 650;
+            _notePosition = HighwayControl.DefaultNoteStartX;
 
-            Canvas.SetLeft(NoteMarker, _notePosition);
-            Canvas.SetLeft(FretNumber, _notePosition + 16);
-
-            NoteMarker.Fill = Brushes.DodgerBlue;
+            Highway.ResetNote();
 
             _animationTimer.Start();
             UpdateStatus("Listening...", StatusKind.Listening);
@@ -342,25 +337,34 @@ namespace tab_trainer
         }
 
         private void AnimationTimer_Tick(
-            object? sender,
-            EventArgs e)
+    object? sender,
+    EventArgs e)
         {
             _notePosition -= 3;
 
-            Canvas.SetLeft(NoteMarker, _notePosition);
-            Canvas.SetLeft(FretNumber, _notePosition + 16);
+            Highway.SetNotePosition(_notePosition);
 
-            if (_notePosition <= 150)
+            if (_notePosition <= HighwayControl.PlayLineX)
             {
-                NoteMarker.Fill = Brushes.LimeGreen;
+                Highway.MarkNoteReached();
 
-                if (!DisplayNextImportedNote())
+                if (Highway.ShowNextNote())
+                {
+                    _notePosition = HighwayControl.DefaultNoteStartX;
+                    Highway.SetNotePosition(_notePosition);
+                }
+                else
                 {
                     _animationTimer.Stop();
+
+                    UpdateStatus(
+                        "Reached the end of the imported notes",
+                        StatusKind.Success);
                 }
             }
-        }
+            }
         
+
 
         private void OpenGuitarPro_Click(object sender, RoutedEventArgs e)
         {
@@ -383,17 +387,13 @@ namespace tab_trainer
                 _loadedSong = _guitarProService.Load(dialog.FileName);
                 Song song = _loadedSong;
 
-                BuildPlayableNoteQueue(song);
+                Highway.LoadSong(song);
 
-                if (_playableNotes.Count == 0)
+                if (!Highway.ShowNextNote())
                 {
                     UpdateStatus(
                         "The imported song contains no playable six-string guitar notes",
                         StatusKind.Warning);
-                }
-                else
-                {
-                    DisplayNextImportedNote();
                 }
 
                 int measureCount = song.Tracks
@@ -441,68 +441,11 @@ namespace tab_trainer
                     MessageBoxImage.Error);
             }
         }
-        private void BuildPlayableNoteQueue(Song song)
-        {
-            _playableNotes.Clear();
+       
 
-            IEnumerable<SongNote> importedNotes = song.Tracks
-                .SelectMany(track => track.Measures)
-                .SelectMany(measure => measure.Beats)
-                .SelectMany(beat => beat.Notes)
-                .Where(note =>
-                    note.StringNumber >= 1 &&
-                    note.StringNumber <= 6)
-                .OrderBy(note => note.StartTimeSeconds)
-                .ThenBy(note => note.StringNumber);
+       
 
-            _playableNotes.AddRange(importedNotes);
-            _currentNoteIndex = 0;
-        }
-
-        private bool DisplayNextImportedNote()
-        {
-            if (_currentNoteIndex >= _playableNotes.Count)
-            {
-                UpdateStatus(
-                    "Reached the end of the imported notes",
-                    StatusKind.Success);
-
-                return false;
-            }
-
-            SongNote note = _playableNotes[_currentNoteIndex];
-            _currentNoteIndex++;
-
-            DisplayImportedNote(note);
-
-            UpdateStatus(
-                $"Note {_currentNoteIndex:N0} of {_playableNotes.Count:N0}: " +
-                $"string {note.StringNumber}, fret {note.Fret}",
-                StatusKind.Information);
-
-            return true;
-        }
-
-        private void DisplayImportedNote(SongNote note)
-        {
-            const double firstStringTop = 27;
-            const double stringSpacing = 60;
-
-            double noteTop =
-                firstStringTop +
-                ((note.StringNumber - 1) * stringSpacing);
-
-            _notePosition = 650;
-
-            Canvas.SetLeft(NoteMarker, _notePosition);
-            Canvas.SetTop(NoteMarker, noteTop);
-
-            Canvas.SetLeft(FretNumber, _notePosition + 16);
-            Canvas.SetTop(FretNumber, noteTop + 9);
-
-            FretNumber.Text = note.Fret.ToString();
-            NoteMarker.Fill = Brushes.DodgerBlue;
-        }
+       
 
         private void Exit_Click(object sender, RoutedEventArgs e)
         {

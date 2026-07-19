@@ -211,94 +211,17 @@
 
                     <!-- Right note highway -->
                     <Border
-                        Grid.Column="2"
-                        Background="#23262D"
-                        BorderBrush="#343842"
-                        BorderThickness="1"
-                        CornerRadius="12"
-                        Padding="18">
+    Grid.Column="2"
+    Background="#23262D"
+    BorderBrush="#343842"
+    BorderThickness="1"
+    CornerRadius="12"
+    Padding="18">
 
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="52"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-
-                            <!-- Labels use the same vertical coordinates as the strings -->
-                            <Canvas
-                                Grid.Column="0"
-                                Height="390"
-                                VerticalAlignment="Center">
-
-                                <TextBlock Text="E" Foreground="White" FontSize="22"
-                                           Canvas.Left="15" Canvas.Top="35"/>
-                                <TextBlock Text="B" Foreground="White" FontSize="22"
-                                           Canvas.Left="15" Canvas.Top="95"/>
-                                <TextBlock Text="G" Foreground="White" FontSize="22"
-                                           Canvas.Left="15" Canvas.Top="155"/>
-                                <TextBlock Text="D" Foreground="White" FontSize="22"
-                                           Canvas.Left="15" Canvas.Top="215"/>
-                                <TextBlock Text="A" Foreground="White" FontSize="22"
-                                           Canvas.Left="15" Canvas.Top="275"/>
-                                <TextBlock Text="E" Foreground="White" FontSize="22"
-                                           Canvas.Left="15" Canvas.Top="335"/>
-                            </Canvas>
-
-                            <Canvas
-                                x:Name="NoteHighway"
-                                Grid.Column="1"
-                                Height="390"
-                                MinWidth="560"
-                                VerticalAlignment="Center"
-                                Background="#181A20"
-                                ClipToBounds="True">
-
-                                <Line X1="0" Y1="50" X2="2000" Y2="50"
-                                      Stroke="#D9D9D9" StrokeThickness="3"/>
-
-                                <Line X1="0" Y1="110" X2="2000" Y2="110"
-                                      Stroke="#D9D9D9" StrokeThickness="3"/>
-
-                                <Line X1="0" Y1="170" X2="2000" Y2="170"
-                                      Stroke="#D9D9D9" StrokeThickness="3"/>
-
-                                <Line X1="0" Y1="230" X2="2000" Y2="230"
-                                      Stroke="#D9D9D9" StrokeThickness="3"/>
-
-                                <Line X1="0" Y1="290" X2="2000" Y2="290"
-                                      Stroke="#D9D9D9" StrokeThickness="3"/>
-
-                                <Line X1="0" Y1="350" X2="2000" Y2="350"
-                                      Stroke="#D9D9D9" StrokeThickness="3"/>
-
-                                <Line
-                                    X1="150"
-                                    Y1="10"
-                                    X2="150"
-                                    Y2="380"
-                                    Stroke="White"
-                                    StrokeThickness="6"/>
-
-                                <Ellipse
-                                    x:Name="NoteMarker"
-                                    Width="46"
-                                    Height="46"
-                                    Fill="#3FA9F5"
-                                    Stroke="White"
-                                    StrokeThickness="3"
-                                    Canvas.Left="650"
-                                    Canvas.Top="27"/>
-
-                                <TextBlock
-                                    x:Name="FretNumber"
-                                    Text="7"
-                                    Foreground="White"
-                                    FontSize="20"
-                                    FontWeight="Bold"
-                                    Canvas.Left="666"
-                                    Canvas.Top="36"/>
-                            </Canvas>
-                        </Grid>
+                        <controls:HighwayControl
+        x:Name="Highway"
+        HorizontalAlignment="Stretch"
+        VerticalAlignment="Center"/>
                     </Border>
                 </Grid>
             </ScrollViewer>

@@ -1,4 +1,5 @@
-﻿<UserControl x:Class="tab_trainer.Controls.ChordDiagramControl"
+﻿<UserControl
+    x:Class="tab_trainer.Controls.ChordDiagramControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              MinWidth="180"

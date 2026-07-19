@@ -1,11 +1,16 @@
-﻿using System;
+﻿using System.Linq;
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using NAudio.Wave;
+using tab_trainer.Data;
+using tab_trainer.Models;
+using tab_trainer.Services;
 
 namespace tab_trainer
 {
@@ -20,10 +25,17 @@ namespace tab_trainer
 
         private double _notePosition = 650;
         private double _smoothedInputLevel;
+        private Song? _loadedSong;
+        private readonly List<SongNote> _playableNotes = new();
+        private int _currentNoteIndex;
+        private readonly GuitarProService _guitarProService = new();
 
         public MainWindow()
         {
             InitializeComponent();
+
+            BuildChordMenu();
+            SelectChord(ChordLibrary.GetByName("G"), updateStatus: false);
 
             _animationTimer = new DispatcherTimer
             {
@@ -35,12 +47,81 @@ namespace tab_trainer
             CreateInputLevelMeter();
             LoadInputDevices();
 
+            UpdateStatus("Ready", StatusKind.Ready);
+
             Closed += MainWindow_Closed;
+        }
+
+        private void BuildChordMenu()
+        {
+            ChordsMenu.Items.Clear();
+
+            foreach (ChordShape chord in ChordLibrary.All)
+            {
+                MenuItem chordMenuItem = new()
+                {
+                    Header = chord.Name,
+                    Tag = chord,
+                    IsCheckable = true
+                };
+
+                chordMenuItem.Click += ChordMenuItem_Click;
+                ChordsMenu.Items.Add(chordMenuItem);
+            }
+        }
+
+        private void ChordMenuItem_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            if (sender is MenuItem menuItem &&
+                menuItem.Tag is ChordShape chord)
+            {
+                SelectChord(chord);
+            }
+        }
+
+        private void SelectChord(
+            ChordShape chord,
+            bool updateStatus = true)
+        {
+            ChordDiagram.Chord = chord;
+            CurrentChordNameText.Text = chord.Name;
+
+            if (chord.Direction == StrumDirection.Up)
+            {
+                StrumDirectionText.Text = "↑";
+                StrumDirectionLabel.Text = "Up strum";
+            }
+            else
+            {
+                StrumDirectionText.Text = "↓";
+                StrumDirectionLabel.Text = "Down strum";
+            }
+
+            foreach (object item in ChordsMenu.Items)
+            {
+                if (item is MenuItem menuItem)
+                {
+                    menuItem.IsChecked =
+                        menuItem.Tag is ChordShape menuChord &&
+                        ReferenceEquals(menuChord, chord);
+                }
+            }
+
+            if (updateStatus)
+            {
+                UpdateStatus(
+                    $"Selected chord: {chord.Name}",
+                    StatusKind.Information);
+            }
         }
 
         private void CreateInputLevelMeter()
         {
-            if (Content is not Grid mainGrid)
+            if (Content is not Grid outerGrid ||
+                outerGrid.Children.Count == 0 ||
+                outerGrid.Children[0] is not Grid mainGrid)
             {
                 return;
             }
@@ -54,7 +135,6 @@ namespace tab_trainer
                 Margin = new Thickness(10, 15, 0, 0)
             };
 
-            // Bottom controls are now on row 3 because the menu uses row 0.
             Grid.SetRow(meterPanel, 3);
 
             _inputLevelText = new TextBlock
@@ -95,6 +175,10 @@ namespace tab_trainer
 
             if (InputDeviceComboBox.Items.Count == 0)
             {
+                UpdateStatus(
+                    "No audio input devices were found",
+                    StatusKind.Warning);
+
                 MessageBox.Show(
                     "No audio input devices were found.",
                     "Tab Trainer",
@@ -127,11 +211,18 @@ namespace tab_trainer
         {
             if (InputDeviceComboBox.SelectedIndex < 0)
             {
+                UpdateStatus(
+                    "Select an audio input device before starting",
+                    StatusKind.Warning);
+
                 MessageBox.Show("Please select an audio input device.");
                 return;
             }
 
-            StartAudioInput();
+            if (!StartAudioInput())
+            {
+                return;
+            }
 
             _notePosition = 650;
 
@@ -141,9 +232,10 @@ namespace tab_trainer
             NoteMarker.Fill = Brushes.DodgerBlue;
 
             _animationTimer.Start();
+            UpdateStatus("Listening...", StatusKind.Listening);
         }
 
-        private void StartAudioInput()
+        private bool StartAudioInput()
         {
             StopAudioInput();
 
@@ -164,10 +256,15 @@ namespace tab_trainer
                 _waveIn.StartRecording();
 
                 Title = "Tab Trainer — listening to guitar";
+                return true;
             }
             catch (Exception exception)
             {
                 StopAudioInput();
+
+                UpdateStatus(
+                    "The selected audio input could not be started",
+                    StatusKind.Error);
 
                 MessageBox.Show(
                     "The selected audio input could not be started.\n\n" +
@@ -175,6 +272,8 @@ namespace tab_trainer
                     "Audio input error",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
+
+                return false;
             }
         }
 
@@ -230,6 +329,10 @@ namespace tab_trainer
 
             Dispatcher.BeginInvoke(() =>
             {
+                UpdateStatus(
+                    "Audio recording stopped unexpectedly",
+                    StatusKind.Error);
+
                 MessageBox.Show(
                     e.Exception.Message,
                     "Audio recording stopped",
@@ -249,10 +352,15 @@ namespace tab_trainer
 
             if (_notePosition <= 150)
             {
-                _animationTimer.Stop();
                 NoteMarker.Fill = Brushes.LimeGreen;
+
+                if (!DisplayNextImportedNote())
+                {
+                    _animationTimer.Stop();
+                }
             }
         }
+        
 
         private void OpenGuitarPro_Click(object sender, RoutedEventArgs e)
         {
@@ -265,14 +373,135 @@ namespace tab_trainer
                     "All files (*.*)|*.*"
             };
 
-            if (dialog.ShowDialog() == true)
+            if (dialog.ShowDialog() != true)
             {
+                return;
+            }
+
+            try
+            {
+                _loadedSong = _guitarProService.Load(dialog.FileName);
+                Song song = _loadedSong;
+
+                BuildPlayableNoteQueue(song);
+
+                if (_playableNotes.Count == 0)
+                {
+                    UpdateStatus(
+                        "The imported song contains no playable six-string guitar notes",
+                        StatusKind.Warning);
+                }
+                else
+                {
+                    DisplayNextImportedNote();
+                }
+
+                int measureCount = song.Tracks
+                    .Sum(track => track.Measures.Count);
+
+                int beatCount = song.Tracks
+                    .SelectMany(track => track.Measures)
+                    .Sum(measure => measure.Beats.Count);
+
+                int noteCount = song.Tracks
+                    .SelectMany(track => track.Measures)
+                    .SelectMany(measure => measure.Beats)
+                    .Sum(beat => beat.Notes.Count);
+
+                UpdateStatus(
+                    $"Loaded {noteCount:N0} notes from {song.Title}",
+                    StatusKind.Success);
+
                 MessageBox.Show(
-                    $"Selected file:\n{dialog.FileName}",
-                    "Tab Trainer",
+                    $"Title: {song.Title}\n" +
+                    $"Artist: {song.Artist}\n" +
+                    $"Album: {song.Album}\n" +
+                    $"Tempo: {song.Tempo} BPM\n" +
+                    $"Time signature: " +
+                    $"{song.TimeSignatureNumerator}/" +
+                    $"{song.TimeSignatureDenominator}\n\n" +
+                    $"Tracks: {song.Tracks.Count:N0}\n" +
+                    $"Measures: {measureCount:N0}\n" +
+                    $"Beats: {beatCount:N0}\n" +
+                    $"Notes: {noteCount:N0}",
+                    "Imported Song Information",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
             }
+            catch (Exception exception)
+            {
+                UpdateStatus(
+                    "Unable to load Guitar Pro file",
+                    StatusKind.Error);
+
+                MessageBox.Show(
+                    exception.Message,
+                    "Guitar Pro Import",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+        private void BuildPlayableNoteQueue(Song song)
+        {
+            _playableNotes.Clear();
+
+            IEnumerable<SongNote> importedNotes = song.Tracks
+                .SelectMany(track => track.Measures)
+                .SelectMany(measure => measure.Beats)
+                .SelectMany(beat => beat.Notes)
+                .Where(note =>
+                    note.StringNumber >= 1 &&
+                    note.StringNumber <= 6)
+                .OrderBy(note => note.StartTimeSeconds)
+                .ThenBy(note => note.StringNumber);
+
+            _playableNotes.AddRange(importedNotes);
+            _currentNoteIndex = 0;
+        }
+
+        private bool DisplayNextImportedNote()
+        {
+            if (_currentNoteIndex >= _playableNotes.Count)
+            {
+                UpdateStatus(
+                    "Reached the end of the imported notes",
+                    StatusKind.Success);
+
+                return false;
+            }
+
+            SongNote note = _playableNotes[_currentNoteIndex];
+            _currentNoteIndex++;
+
+            DisplayImportedNote(note);
+
+            UpdateStatus(
+                $"Note {_currentNoteIndex:N0} of {_playableNotes.Count:N0}: " +
+                $"string {note.StringNumber}, fret {note.Fret}",
+                StatusKind.Information);
+
+            return true;
+        }
+
+        private void DisplayImportedNote(SongNote note)
+        {
+            const double firstStringTop = 27;
+            const double stringSpacing = 60;
+
+            double noteTop =
+                firstStringTop +
+                ((note.StringNumber - 1) * stringSpacing);
+
+            _notePosition = 650;
+
+            Canvas.SetLeft(NoteMarker, _notePosition);
+            Canvas.SetTop(NoteMarker, noteTop);
+
+            Canvas.SetLeft(FretNumber, _notePosition + 16);
+            Canvas.SetTop(FretNumber, noteTop + 9);
+
+            FretNumber.Text = note.Fret.ToString();
+            NoteMarker.Fill = Brushes.DodgerBlue;
         }
 
         private void Exit_Click(object sender, RoutedEventArgs e)
@@ -287,6 +516,24 @@ namespace tab_trainer
                 "About Tab Trainer",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
+        }
+
+        private void UpdateStatus(
+            string message,
+            StatusKind kind)
+        {
+            StatusText.Text = message;
+
+            StatusIndicator.Fill = kind switch
+            {
+                StatusKind.Ready => Brushes.YellowGreen,
+                StatusKind.Listening => Brushes.DodgerBlue,
+                StatusKind.Success => Brushes.LimeGreen,
+                StatusKind.Information => Brushes.DeepSkyBlue,
+                StatusKind.Warning => Brushes.Gold,
+                StatusKind.Error => Brushes.OrangeRed,
+                _ => Brushes.LightGray
+            };
         }
 
         private void StopAudioInput()
@@ -318,6 +565,16 @@ namespace tab_trainer
         {
             _animationTimer.Stop();
             StopAudioInput();
+        }
+
+        private enum StatusKind
+        {
+            Ready,
+            Listening,
+            Success,
+            Information,
+            Warning,
+            Error
         }
     }
 }

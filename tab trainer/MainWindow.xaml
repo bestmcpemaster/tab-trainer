@@ -5,319 +5,382 @@
         Title="Tab Trainer"
         Width="1200"
         Height="700"
-        MinWidth="950"
-        MinHeight="550"
+        MinWidth="760"
+        MinHeight="520"
         Background="#15171C">
+    <Window.Resources>
 
-    <Grid Margin="20">
+        <SolidColorBrush x:Key="MenuBackgroundBrush" Color="#23262D"/>
+        <SolidColorBrush x:Key="MenuForegroundBrush" Color="#D4AF37"/>
+        <SolidColorBrush x:Key="MenuHoverBrush" Color="#353A45"/>
+        <SolidColorBrush x:Key="MenuBorderBrush" Color="#555B66"/>
+
+        <Style TargetType="Menu">
+            <Setter Property="Background" Value="{StaticResource MenuBackgroundBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource MenuForegroundBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource MenuBorderBrush}"/>
+        </Style>
+
+        <Style TargetType="MenuItem">
+            <Setter Property="Background" Value="{StaticResource MenuBackgroundBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource MenuForegroundBrush}"/>
+
+            <Style.Triggers>
+
+                <Trigger Property="IsHighlighted"
+                     Value="True">
+                    <Setter Property="Background"
+                        Value="{StaticResource MenuHoverBrush}"/>
+                    <Setter Property="Foreground"
+                        Value="White"/>
+                </Trigger>
+
+                <Trigger Property="IsSubmenuOpen"
+                     Value="True">
+                    <Setter Property="Background"
+                        Value="{StaticResource MenuHoverBrush}"/>
+                    <Setter Property="Foreground"
+                        Value="White"/>
+                </Trigger>
+
+            </Style.Triggers>
+        </Style>
+
+    </Window.Resources>
+
+    <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Menu -->
-        <Menu
-            Grid.Row="0"
-            Height="34"
-            Background="#23262D"
-            Foreground="White">
+        <Grid Grid.Row="0" Margin="16,16,16,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
 
-            <MenuItem Header="_File">
+            <!-- Menu -->
+            <Menu
+                Grid.Row="0"
+                Height="34">
+
+                <MenuItem Header="_File">
+                    <MenuItem
+                        Header="Open Guitar Pro..."
+                        Click="OpenGuitarPro_Click"/>
+
+                    <Separator/>
+
+                    <MenuItem
+                        Header="Exit"
+                        Click="Exit_Click"/>
+                </MenuItem>
+
                 <MenuItem
-                    Header="Open Guitar Pro..."
-                    Click="OpenGuitarPro_Click"/>
+                    x:Name="ChordsMenu"
+                    Header="_Chords"/>
 
-                <Separator/>
+                <MenuItem Header="_Help">
+                    <MenuItem
+                        Header="About"
+                        Click="About_Click"/>
+                </MenuItem>
+            </Menu>
 
-                <MenuItem
-                    Header="Exit"
-                    Click="Exit_Click"/>
-            </MenuItem>
-
-            <MenuItem Header="_Help">
-                <MenuItem
-                    Header="About"
-                    Click="About_Click"/>
-            </MenuItem>
-        </Menu>
-
-        <!-- Title -->
-        <TextBlock
-            Grid.Row="1"
-            Text="TAB TRAINER"
-            Foreground="White"
-            FontSize="28"
-            FontWeight="Bold"
-            HorizontalAlignment="Center"
-            Margin="0,10,0,20"/>
-
-        <!-- Main content -->
-        <Grid Grid.Row="2">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="250"/>
-                <ColumnDefinition Width="20"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- Left chord panel -->
-            <!-- Left chord panel -->
-            <Border
-    Grid.Column="0"
-    Background="#23262D"
-    BorderBrush="#555B66"
-    BorderThickness="2"
-    CornerRadius="12"
-    Padding="16">
-
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <TextBlock
-            Grid.Row="0"
-            Text="CURRENT CHORD"
-            Foreground="#AEB4BF"
-            FontSize="14"
-            FontWeight="SemiBold"
-            HorizontalAlignment="Center"
-            Margin="0,0,0,10"/>
-
-                    <!-- Reusable chord control -->
-                    <controls:ChordDiagramControl
-            x:Name="ChordDiagram"
-            Grid.Row="1"
-            Width="220"
-            Height="280"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Top"
-            Margin="0,12,0,0"/>
-
-                    <!-- Detected note -->
-                    <StackPanel
-            Grid.Row="2"
-            Margin="0,8,0,8">
-
-                        <TextBlock
-                Text="Detected note"
-                Foreground="#AEB4BF"
-                FontSize="13"
-                HorizontalAlignment="Center"/>
-
-                        <TextBlock
-                x:Name="DetectedNoteText"
-                Text="--"
-                Foreground="White"
-                FontSize="26"
+            <!-- Title -->
+            <TextBlock
+                Grid.Row="1"
+                Text="TAB TRAINER"
+                Foreground="gray"
+                FontSize="28"
                 FontWeight="Bold"
-                HorizontalAlignment="Center"/>
-                    </StackPanel>
+                HorizontalAlignment="Center"
+                Margin="0,10,0,14"/>
 
-                    <!-- Strum direction -->
-                    <Border
-            Grid.Row="3"
-            Background="#181A20"
-            CornerRadius="8"
-            Padding="10"
-            Margin="0,4,0,0">
+            <!-- Scrollable trainer area -->
+            <ScrollViewer
+                Grid.Row="2"
+                HorizontalScrollBarVisibility="Auto"
+                VerticalScrollBarVisibility="Auto"
+                CanContentScroll="False">
 
-                        <StackPanel
-                Orientation="Horizontal"
-                HorizontalAlignment="Center">
-
-                            <TextBlock
-                    x:Name="StrumDirectionText"
-                    Text="↓"
-                    Foreground="#3FA9F5"
-                    FontSize="34"
-                    FontWeight="Bold"
-                    VerticalAlignment="Center"
-                    Margin="0,0,8,0"/>
-
-                            <TextBlock
-                    Text="Down strum"
-                    Foreground="White"
-                    FontSize="17"
-                    FontWeight="SemiBold"
-                    VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-            </Border>
-
-            <!-- Right note highway -->
-            <Border
-                Grid.Column="2"
-                Background="#23262D"
-                CornerRadius="12"
-                Padding="20">
-
-                <Grid>
+                <Grid MinWidth="900" MinHeight="420">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="60"/>
+                        <ColumnDefinition Width="250"/>
+                        <ColumnDefinition Width="16"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- String names -->
-                    <Grid Grid.Column="0">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="60"/>
-                            <RowDefinition Height="60"/>
-                            <RowDefinition Height="60"/>
-                            <RowDefinition Height="60"/>
-                            <RowDefinition Height="60"/>
-                            <RowDefinition Height="60"/>
-                        </Grid.RowDefinitions>
+                    <!-- Left chord panel -->
+                    <Border
+                        Grid.Column="0"
+                        Background="#23262D"
+                        BorderBrush="#555B66"
+                        BorderThickness="2"
+                        CornerRadius="12"
+                        Padding="14">
 
-                        <TextBlock Grid.Row="0"
-                                   Text="E"
-                                   Foreground="White"
-                                   FontSize="22"
-                                   VerticalAlignment="Center"/>
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="1"
-                                   Text="B"
-                                   Foreground="White"
-                                   FontSize="22"
-                                   VerticalAlignment="Center"/>
+                            <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                                <TextBlock
+                                    Text="CURRENT CHORD"
+                                    Foreground="#AEB4BF"
+                                    FontSize="14"
+                                    FontWeight="SemiBold"
+                                    HorizontalAlignment="Center"/>
 
-                        <TextBlock Grid.Row="2"
-                                   Text="G"
-                                   Foreground="White"
-                                   FontSize="22"
-                                   VerticalAlignment="Center"/>
+                                <TextBlock
+                                    x:Name="CurrentChordNameText"
+                                    Text="G"
+                                    Foreground="White"
+                                    FontSize="22"
+                                    FontWeight="Bold"
+                                    HorizontalAlignment="Center"
+                                    Margin="0,3,0,0"/>
+                            </StackPanel>
 
-                        <TextBlock Grid.Row="3"
-                                   Text="D"
-                                   Foreground="White"
-                                   FontSize="22"
-                                   VerticalAlignment="Center"/>
+                            <controls:ChordDiagramControl
+                                x:Name="ChordDiagram"
+                                Grid.Row="1"
+                                Width="220"
+                                Height="280"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Top"
+                                Margin="0,4,0,0"/>
 
-                        <TextBlock Grid.Row="4"
-                                   Text="A"
-                                   Foreground="White"
-                                   FontSize="22"
-                                   VerticalAlignment="Center"/>
+                            <StackPanel
+                                Grid.Row="2"
+                                Margin="0,6,0,6">
 
-                        <TextBlock Grid.Row="5"
-                                   Text="E"
-                                   Foreground="White"
-                                   FontSize="22"
-                                   VerticalAlignment="Center"/>
-                    </Grid>
+                                <TextBlock
+                                    Text="Detected note"
+                                    Foreground="#AEB4BF"
+                                    FontSize="13"
+                                    HorizontalAlignment="Center"/>
 
-                    <Canvas
-                        x:Name="NoteHighway"
-                        Grid.Column="1"
-                        Height="390"
-                        VerticalAlignment="Center"
-                        Background="#181A20"
-                        ClipToBounds="True">
+                                <TextBlock
+                                    x:Name="DetectedNoteText"
+                                    Text="--"
+                                    Foreground="White"
+                                    FontSize="26"
+                                    FontWeight="Bold"
+                                    HorizontalAlignment="Center"/>
+                            </StackPanel>
 
-                        <Line X1="0" Y1="50" X2="1000" Y2="50"
-                              Stroke="#D9D9D9" StrokeThickness="3"/>
+                            <Border
+                                Grid.Row="3"
+                                Background="#181A20"
+                                CornerRadius="8"
+                                Padding="8"
+                                Margin="0,4,0,0">
 
-                        <Line X1="0" Y1="110" X2="1000" Y2="110"
-                              Stroke="#D9D9D9" StrokeThickness="3"/>
+                                <StackPanel
+                                    Orientation="Horizontal"
+                                    HorizontalAlignment="Center">
 
-                        <Line X1="0" Y1="170" X2="1000" Y2="170"
-                              Stroke="#D9D9D9" StrokeThickness="3"/>
+                                    <TextBlock
+                                        x:Name="StrumDirectionText"
+                                        Text="↓"
+                                        Foreground="#3FA9F5"
+                                        FontSize="34"
+                                        FontWeight="Bold"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,8,0"/>
 
-                        <Line X1="0" Y1="230" X2="1000" Y2="230"
-                              Stroke="#D9D9D9" StrokeThickness="3"/>
+                                    <TextBlock
+                                        x:Name="StrumDirectionLabel"
+                                        Text="Down strum"
+                                        Foreground="White"
+                                        FontSize="17"
+                                        FontWeight="SemiBold"
+                                        VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
 
-                        <Line X1="0" Y1="290" X2="1000" Y2="290"
-                              Stroke="#D9D9D9" StrokeThickness="3"/>
+                    <!-- Right note highway -->
+                    <Border
+                        Grid.Column="2"
+                        Background="#23262D"
+                        BorderBrush="#343842"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="18">
 
-                        <Line X1="0" Y1="350" X2="1000" Y2="350"
-                              Stroke="#D9D9D9" StrokeThickness="3"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="52"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
 
-                        <!-- Play line -->
-                        <Line
-                            X1="150"
-                            Y1="10"
-                            X2="150"
-                            Y2="390"
-                            Stroke="White"
-                            StrokeThickness="6"/>
+                            <!-- Labels use the same vertical coordinates as the strings -->
+                            <Canvas
+                                Grid.Column="0"
+                                Height="390"
+                                VerticalAlignment="Center">
 
-                        <!-- Moving test note -->
-                        <Ellipse
-                            x:Name="NoteMarker"
-                            Width="46"
-                            Height="46"
-                            Fill="#3FA9F5"
-                            Stroke="White"
-                            StrokeThickness="3"
-                            Canvas.Left="650"
-                            Canvas.Top="27"/>
+                                <TextBlock Text="E" Foreground="White" FontSize="22"
+                                           Canvas.Left="15" Canvas.Top="35"/>
+                                <TextBlock Text="B" Foreground="White" FontSize="22"
+                                           Canvas.Left="15" Canvas.Top="95"/>
+                                <TextBlock Text="G" Foreground="White" FontSize="22"
+                                           Canvas.Left="15" Canvas.Top="155"/>
+                                <TextBlock Text="D" Foreground="White" FontSize="22"
+                                           Canvas.Left="15" Canvas.Top="215"/>
+                                <TextBlock Text="A" Foreground="White" FontSize="22"
+                                           Canvas.Left="15" Canvas.Top="275"/>
+                                <TextBlock Text="E" Foreground="White" FontSize="22"
+                                           Canvas.Left="15" Canvas.Top="335"/>
+                            </Canvas>
 
-                        <TextBlock
-                            x:Name="FretNumber"
-                            Text="7"
-                            Foreground="White"
-                            FontSize="20"
-                            FontWeight="Bold"
-                            Canvas.Left="666"
-                            Canvas.Top="36"/>
-                    </Canvas>
+                            <Canvas
+                                x:Name="NoteHighway"
+                                Grid.Column="1"
+                                Height="390"
+                                MinWidth="560"
+                                VerticalAlignment="Center"
+                                Background="#181A20"
+                                ClipToBounds="True">
+
+                                <Line X1="0" Y1="50" X2="2000" Y2="50"
+                                      Stroke="#D9D9D9" StrokeThickness="3"/>
+
+                                <Line X1="0" Y1="110" X2="2000" Y2="110"
+                                      Stroke="#D9D9D9" StrokeThickness="3"/>
+
+                                <Line X1="0" Y1="170" X2="2000" Y2="170"
+                                      Stroke="#D9D9D9" StrokeThickness="3"/>
+
+                                <Line X1="0" Y1="230" X2="2000" Y2="230"
+                                      Stroke="#D9D9D9" StrokeThickness="3"/>
+
+                                <Line X1="0" Y1="290" X2="2000" Y2="290"
+                                      Stroke="#D9D9D9" StrokeThickness="3"/>
+
+                                <Line X1="0" Y1="350" X2="2000" Y2="350"
+                                      Stroke="#D9D9D9" StrokeThickness="3"/>
+
+                                <Line
+                                    X1="150"
+                                    Y1="10"
+                                    X2="150"
+                                    Y2="380"
+                                    Stroke="White"
+                                    StrokeThickness="6"/>
+
+                                <Ellipse
+                                    x:Name="NoteMarker"
+                                    Width="46"
+                                    Height="46"
+                                    Fill="#3FA9F5"
+                                    Stroke="White"
+                                    StrokeThickness="3"
+                                    Canvas.Left="650"
+                                    Canvas.Top="27"/>
+
+                                <TextBlock
+                                    x:Name="FretNumber"
+                                    Text="7"
+                                    Foreground="White"
+                                    FontSize="20"
+                                    FontWeight="Bold"
+                                    Canvas.Left="666"
+                                    Canvas.Top="36"/>
+                            </Canvas>
+                        </Grid>
+                    </Border>
                 </Grid>
-            </Border>
-        </Grid>
+            </ScrollViewer>
 
-        <!-- Bottom controls -->
-        <Grid
-            Grid.Row="3"
-            Margin="0,16,0,0">
+            <!-- Bottom controls -->
+            <Grid
+                Grid.Row="3"
+                Margin="0,12,0,0">
 
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="250"/>
-                <ColumnDefinition Width="20"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="250"/>
+                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
 
-            <!-- Reserved space for the programmatic input meter -->
-            <Border
-                Grid.Column="0"
-                Height="70"
-                Background="Transparent"/>
-
-            <StackPanel
-                Grid.Column="2"
-                Orientation="Vertical"
-                HorizontalAlignment="Center">
-
-                <ComboBox
-                    x:Name="InputDeviceComboBox"
-                    Width="360"
-                    Height="34"
-                    Margin="0,0,0,10"
-                    DisplayMemberPath="ProductName"/>
+                <!-- Reserved for the input meter created in MainWindow.xaml.cs -->
+                <Border
+                    Grid.Column="0"
+                    Height="70"
+                    Background="Transparent"/>
 
                 <StackPanel
-                    Orientation="Horizontal"
+                    Grid.Column="2"
+                    Orientation="Vertical"
                     HorizontalAlignment="Center">
 
-                    <Button
-                        Content="Start"
-                        Width="120"
-                        Height="42"
-                        Margin="5"
-                        Click="StartButton_Click"/>
+                    <ComboBox
+                        x:Name="InputDeviceComboBox"
+                        Width="360"
+                        Height="34"
+                        Margin="0,0,0,8"
+                        DisplayMemberPath="ProductName"/>
 
-                    <CheckBox
-                        Content="Wait for correct note"
-                        Foreground="White"
-                        FontSize="16"
-                        VerticalAlignment="Center"
-                        Margin="20,0,0,0"/>
+                    <StackPanel
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center">
+
+                        <Button
+                            Content="Start"
+                            Width="120"
+                            Height="42"
+                            Margin="5"
+                            FontWeight="SemiBold"
+                            Click="StartButton_Click"/>
+
+                        <CheckBox
+                            Content="Wait for correct note"
+                            Foreground="White"
+                            FontSize="16"
+                            VerticalAlignment="Center"
+                            Margin="20,0,0,0"/>
+                    </StackPanel>
                 </StackPanel>
-            </StackPanel>
+            </Grid>
         </Grid>
+
+        <!-- Application status -->
+        <StatusBar
+            Grid.Row="1"
+            Height="28"
+            Background="#23262D"
+            Foreground="White"
+            BorderBrush="#343842"
+            BorderThickness="0,1,0,0">
+
+            <StatusBarItem>
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse
+                        x:Name="StatusIndicator"
+                        Width="9"
+                        Height="9"
+                        Fill="#7AC943"
+                        Margin="0,0,8,0"
+                        VerticalAlignment="Center"/>
+
+                    <TextBlock
+                        x:Name="StatusText"
+                        Text="Ready"
+                        FontSize="13"
+                        VerticalAlignment="Center"/>
+                </StackPanel>
+            </StatusBarItem>
+        </StatusBar>
     </Grid>
 </Window>

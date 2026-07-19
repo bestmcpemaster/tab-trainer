@@ -1,4 +1,7 @@
-﻿using System.Windows;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -8,6 +11,9 @@ namespace tab_trainer.Controls
 {
     public partial class ChordDiagramControl : UserControl
     {
+        private const int StringCount = 6;
+        private const int VisibleFretCount = 5;
+
         public static readonly DependencyProperty ChordProperty =
             DependencyProperty.Register(
                 nameof(Chord),
@@ -24,47 +30,465 @@ namespace tab_trainer.Controls
         public ChordDiagramControl()
         {
             InitializeComponent();
-            UpdateChordDisplay();
+
+            Loaded += ChordDiagramControl_Loaded;
         }
 
         private static void OnChordChanged(
             DependencyObject dependencyObject,
             DependencyPropertyChangedEventArgs e)
         {
-            var control = (ChordDiagramControl)dependencyObject;
+            ChordDiagramControl control =
+                (ChordDiagramControl)dependencyObject;
+
             control.UpdateChordDisplay();
+        }
+
+        private void ChordDiagramControl_Loaded(
+            object sender,
+            RoutedEventArgs e)
+        {
+            UpdateChordDisplay();
+        }
+
+        private void DiagramCanvas_SizeChanged(
+            object sender,
+            SizeChangedEventArgs e)
+        {
+            UpdateChordDisplay();
         }
 
         private void UpdateChordDisplay()
         {
-            ChordNameText.Text = Chord?.Name ?? "-";
+            if (ChordNameText is null || DiagramCanvas is null)
+            {
+                return;
+            }
 
+            ChordNameText.Text = Chord?.Name ?? "-";
             DiagramCanvas.Children.Clear();
 
-            DrawStrings();
+            double canvasWidth = DiagramCanvas.ActualWidth;
+            double canvasHeight = DiagramCanvas.ActualHeight;
+
+            if (canvasWidth <= 0 || canvasHeight <= 0)
+            {
+                return;
+            }
+
+            double left = Math.Max(22, canvasWidth * 0.13);
+            double right = Math.Max(22, canvasWidth * 0.13);
+            double top = Math.Max(30, canvasHeight * 0.18);
+            double bottom = Math.Max(12, canvasHeight * 0.08);
+
+            double gridWidth = Math.Max(100, canvasWidth - left - right);
+            double gridHeight = Math.Max(110, canvasHeight - top - bottom);
+
+            double stringSpacing = gridWidth / (StringCount - 1);
+            double fretSpacing = gridHeight / VisibleFretCount;
+
+            DrawFretGrid(
+                left,
+                top,
+                gridWidth,
+                gridHeight,
+                stringSpacing,
+                fretSpacing);
+
+            if (Chord is null)
+            {
+                DrawEmptyState(canvasWidth, canvasHeight);
+                return;
+            }
+
+            int[] frets = NormalizeArray(Chord.Frets);
+            int[] fingers = NormalizeArray(Chord.Fingers);
+
+            DrawStringIndicators(
+                frets,
+                left,
+                top,
+                stringSpacing);
+
+            DrawBarres(
+                frets,
+                fingers,
+                left,
+                top,
+                stringSpacing,
+                fretSpacing);
+
+            DrawFingerDots(
+                frets,
+                fingers,
+                left,
+                top,
+                stringSpacing,
+                fretSpacing);
         }
 
-        private void DrawStrings()
+        private static int[] NormalizeArray(int[]? source)
         {
-            const double left = 20;
-            const double top = 20;
-            const double spacing = 30;
-            const double height = 170;
+            int[] values = new int[StringCount];
 
-            for (int i = 0; i < 6; i++)
+            if (source is null)
             {
-                Line stringLine = new Line
+                return values;
+            }
+
+            Array.Copy(
+                source,
+                values,
+                Math.Min(source.Length, StringCount));
+
+            return values;
+        }
+
+        private void DrawFretGrid(
+            double left,
+            double top,
+            double gridWidth,
+            double gridHeight,
+            double stringSpacing,
+            double fretSpacing)
+        {
+            for (int stringIndex = 0;
+                 stringIndex < StringCount;
+                 stringIndex++)
+            {
+                double x = left + (stringIndex * stringSpacing);
+
+                Line stringLine = new()
                 {
-                    X1 = left + (i * spacing),
+                    X1 = x,
                     Y1 = top,
-                    X2 = left + (i * spacing),
-                    Y2 = top + height,
+                    X2 = x,
+                    Y2 = top + gridHeight,
                     Stroke = Brushes.White,
-                    StrokeThickness = 2
+                    StrokeThickness = 1.7,
+                    SnapsToDevicePixels = true
                 };
 
                 DiagramCanvas.Children.Add(stringLine);
             }
+
+            for (int fretIndex = 0;
+                 fretIndex <= VisibleFretCount;
+                 fretIndex++)
+            {
+                double y = top + (fretIndex * fretSpacing);
+
+                Line fretLine = new()
+                {
+                    X1 = left,
+                    Y1 = y,
+                    X2 = left + gridWidth,
+                    Y2 = y,
+                    Stroke = Brushes.White,
+                    StrokeThickness = fretIndex == 0 ? 6 : 1.7,
+                    SnapsToDevicePixels = true
+                };
+
+                DiagramCanvas.Children.Add(fretLine);
+            }
+        }
+
+        private void DrawStringIndicators(
+            IReadOnlyList<int> frets,
+            double left,
+            double top,
+            double stringSpacing)
+        {
+            double indicatorY = Math.Max(1, top - 27);
+
+            for (int stringIndex = 0;
+                 stringIndex < StringCount;
+                 stringIndex++)
+            {
+                int fret = frets[stringIndex];
+
+                if (fret > 0)
+                {
+                    continue;
+                }
+
+                string symbol = fret < 0 ? "×" : "○";
+
+                TextBlock indicator = new()
+                {
+                    Text = symbol,
+                    Foreground = Brushes.White,
+                    FontSize = 22,
+                    FontWeight = FontWeights.SemiBold,
+                    TextAlignment = TextAlignment.Center
+                };
+
+                indicator.Measure(
+                    new Size(
+                        double.PositiveInfinity,
+                        double.PositiveInfinity));
+
+                double x =
+                    left +
+                    (stringIndex * stringSpacing) -
+                    (indicator.DesiredSize.Width / 2);
+
+                Canvas.SetLeft(indicator, x);
+                Canvas.SetTop(indicator, indicatorY);
+
+                DiagramCanvas.Children.Add(indicator);
+            }
+        }
+
+        private void DrawFingerDots(
+            IReadOnlyList<int> frets,
+            IReadOnlyList<int> fingers,
+            double left,
+            double top,
+            double stringSpacing,
+            double fretSpacing)
+        {
+            double dotSize =
+                Math.Clamp(
+                    Math.Min(stringSpacing, fretSpacing) * 0.62,
+                    18,
+                    32);
+
+            HashSet<int> barreStrings = GetBarreStrings(frets, fingers);
+
+            for (int stringIndex = 0;
+                 stringIndex < StringCount;
+                 stringIndex++)
+            {
+                int fret = frets[stringIndex];
+
+                if (fret <= 0 || fret > VisibleFretCount)
+                {
+                    continue;
+                }
+
+                if (barreStrings.Contains(stringIndex))
+                {
+                    continue;
+                }
+
+                double centerX =
+                    left + (stringIndex * stringSpacing);
+
+                double centerY =
+                    top + ((fret - 0.5) * fretSpacing);
+
+                Ellipse dot = new()
+                {
+                    Width = dotSize,
+                    Height = dotSize,
+                    Fill = new SolidColorBrush(
+                        Color.FromRgb(63, 169, 245)),
+                    Stroke = Brushes.White,
+                    StrokeThickness = 1.5
+                };
+
+                Canvas.SetLeft(dot, centerX - (dotSize / 2));
+                Canvas.SetTop(dot, centerY - (dotSize / 2));
+
+                DiagramCanvas.Children.Add(dot);
+
+                int finger = fingers[stringIndex];
+
+                if (finger > 0)
+                {
+                    AddFingerNumber(
+                        finger,
+                        centerX,
+                        centerY,
+                        dotSize);
+                }
+            }
+        }
+
+        private void DrawBarres(
+            IReadOnlyList<int> frets,
+            IReadOnlyList<int> fingers,
+            double left,
+            double top,
+            double stringSpacing,
+            double fretSpacing)
+        {
+            IEnumerable<IGrouping<(int Fret, int Finger), int>> groups =
+                Enumerable
+                    .Range(0, StringCount)
+                    .Where(index =>
+                        frets[index] > 0 &&
+                        fingers[index] > 0)
+                    .GroupBy(index =>
+                        (frets[index], fingers[index]))
+                    .Where(group => group.Count() >= 2);
+
+            foreach (IGrouping<(int Fret, int Finger), int> group in groups)
+            {
+                int firstString = group.Min();
+                int lastString = group.Max();
+
+                bool coversContinuousRange =
+                    Enumerable
+                        .Range(
+                            firstString,
+                            lastString - firstString + 1)
+                        .All(index =>
+                            frets[index] == group.Key.Fret &&
+                            fingers[index] == group.Key.Finger);
+
+                if (!coversContinuousRange)
+                {
+                    continue;
+                }
+
+                double centerY =
+                    top +
+                    ((group.Key.Fret - 0.5) * fretSpacing);
+
+                double barHeight =
+                    Math.Clamp(
+                        Math.Min(stringSpacing, fretSpacing) * 0.58,
+                        18,
+                        30);
+
+                double startX =
+                    left + (firstString * stringSpacing);
+
+                double endX =
+                    left + (lastString * stringSpacing);
+
+                Border barre = new()
+                {
+                    Width = (endX - startX) + barHeight,
+                    Height = barHeight,
+                    Background = new SolidColorBrush(
+                        Color.FromRgb(63, 169, 245)),
+                    BorderBrush = Brushes.White,
+                    BorderThickness = new Thickness(1.5),
+                    CornerRadius = new CornerRadius(barHeight / 2)
+                };
+
+                Canvas.SetLeft(
+                    barre,
+                    startX - (barHeight / 2));
+
+                Canvas.SetTop(
+                    barre,
+                    centerY - (barHeight / 2));
+
+                DiagramCanvas.Children.Add(barre);
+
+                AddFingerNumber(
+                    group.Key.Finger,
+                    (startX + endX) / 2,
+                    centerY,
+                    barHeight);
+            }
+        }
+
+        private static HashSet<int> GetBarreStrings(
+            IReadOnlyList<int> frets,
+            IReadOnlyList<int> fingers)
+        {
+            HashSet<int> result = new();
+
+            IEnumerable<IGrouping<(int Fret, int Finger), int>> groups =
+                Enumerable
+                    .Range(0, StringCount)
+                    .Where(index =>
+                        frets[index] > 0 &&
+                        fingers[index] > 0)
+                    .GroupBy(index =>
+                        (frets[index], fingers[index]))
+                    .Where(group => group.Count() >= 2);
+
+            foreach (IGrouping<(int Fret, int Finger), int> group in groups)
+            {
+                int firstString = group.Min();
+                int lastString = group.Max();
+
+                bool coversContinuousRange =
+                    Enumerable
+                        .Range(
+                            firstString,
+                            lastString - firstString + 1)
+                        .All(index =>
+                            frets[index] == group.Key.Fret &&
+                            fingers[index] == group.Key.Finger);
+
+                if (!coversContinuousRange)
+                {
+                    continue;
+                }
+
+                foreach (int stringIndex in group)
+                {
+                    result.Add(stringIndex);
+                }
+            }
+
+            return result;
+        }
+
+        private void AddFingerNumber(
+            int finger,
+            double centerX,
+            double centerY,
+            double dotSize)
+        {
+            TextBlock number = new()
+            {
+                Text = finger.ToString(),
+                Foreground = Brushes.White,
+                FontSize = Math.Clamp(dotSize * 0.55, 12, 17),
+                FontWeight = FontWeights.Bold,
+                TextAlignment = TextAlignment.Center
+            };
+
+            number.Measure(
+                new Size(
+                    double.PositiveInfinity,
+                    double.PositiveInfinity));
+
+            Canvas.SetLeft(
+                number,
+                centerX - (number.DesiredSize.Width / 2));
+
+            Canvas.SetTop(
+                number,
+                centerY - (number.DesiredSize.Height / 2));
+
+            DiagramCanvas.Children.Add(number);
+        }
+
+        private void DrawEmptyState(
+            double canvasWidth,
+            double canvasHeight)
+        {
+            TextBlock message = new()
+            {
+                Text = "No chord selected",
+                Foreground = new SolidColorBrush(
+                    Color.FromRgb(174, 180, 191)),
+                FontSize = 13
+            };
+
+            message.Measure(
+                new Size(
+                    double.PositiveInfinity,
+                    double.PositiveInfinity));
+
+            Canvas.SetLeft(
+                message,
+                (canvasWidth - message.DesiredSize.Width) / 2);
+
+            Canvas.SetTop(
+                message,
+                canvasHeight - message.DesiredSize.Height - 2);
+
+            DiagramCanvas.Children.Add(message);
         }
     }
 }

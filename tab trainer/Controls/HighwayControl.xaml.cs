@@ -1,9 +1,9 @@
-﻿using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Shapes;
-using tab_trainer.Models;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
+using System.Windows.Controls;
+using System.Windows.Media;
+using tab_trainer.Models;
 
 namespace tab_trainer.Controls
 {
@@ -17,32 +17,28 @@ namespace tab_trainer.Controls
         private const double FretTextOffsetX = 16;
         private const double FretTextOffsetY = 9;
 
+        private readonly List<SongNote> _timeline = new();
+        private readonly Stopwatch _playbackClock = new();
+
+        private Song? _song;
+        private int _currentIndex;
+
         public HighwayControl()
         {
             InitializeComponent();
         }
-        private Song? _song;
 
-        private readonly List<SongNote> _timeline = new();
+        public double CurrentTimeSeconds =>
+            _playbackClock.Elapsed.TotalSeconds;
 
-        private int _currentIndex;
-        public bool ShowNextNote()
-        {
-            if (_currentIndex >= _timeline.Count)
-                return false;
+        public bool IsPlaying =>
+            _playbackClock.IsRunning;
 
-            SongNote note = _timeline[_currentIndex++];
-
-            DisplayNote(
-                note.StringNumber,
-                note.Fret);
-
-            return true;
-        }
         public void LoadSong(Song song)
         {
             _song = song;
 
+            _playbackClock.Reset();
             _timeline.Clear();
 
             _timeline.AddRange(
@@ -57,6 +53,40 @@ namespace tab_trainer.Controls
                     .ThenBy(note => note.StringNumber));
 
             _currentIndex = 0;
+        }
+
+        public void StartPlayback()
+        {
+            _playbackClock.Restart();
+        }
+
+        public void StopPlayback()
+        {
+            _playbackClock.Stop();
+        }
+
+        public void ResetPlayback()
+        {
+            _playbackClock.Reset();
+            _currentIndex = 0;
+
+            ResetNote();
+        }
+
+        public bool ShowNextNote()
+        {
+            if (_currentIndex >= _timeline.Count)
+            {
+                return false;
+            }
+
+            SongNote note = _timeline[_currentIndex++];
+
+            DisplayNote(
+                note.StringNumber,
+                note.Fret);
+
+            return true;
         }
 
         public void DisplayNote(

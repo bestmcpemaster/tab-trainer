@@ -224,7 +224,8 @@ namespace tab_trainer
 
             _notePosition = HighwayControl.DefaultNoteStartX;
 
-            Highway.ResetNote();
+            Highway.ResetPlayback();
+            Highway.StartPlayback();
 
             _animationTimer.Start();
             UpdateStatus("Listening...", StatusKind.Listening);
@@ -356,6 +357,7 @@ namespace tab_trainer
                 else
                 {
                     _animationTimer.Stop();
+                    Highway.StopPlayback();
 
                     UpdateStatus(
                         "Reached the end of the imported notes",
@@ -507,6 +509,7 @@ namespace tab_trainer
             EventArgs e)
         {
             _animationTimer.Stop();
+            Highway.StopPlayback();
             StopAudioInput();
         }
 

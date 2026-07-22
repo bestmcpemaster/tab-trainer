@@ -129,24 +129,38 @@
                 StrokeThickness="6"/>
 
             <!-- Temporary prototype note -->
-            <Ellipse
-                x:Name="NoteMarker"
+            <Grid
+    
+                x:Name="NoteVisual"
                 Width="46"
                 Height="46"
-                Fill="#3FA9F5"
-                Stroke="White"
-                StrokeThickness="3"
                 Canvas.Left="650"
-                Canvas.Top="27"/>
+                Canvas.Top="27"
+                Panel.ZIndex="100"
+                UseLayoutRounding="False"
+                SnapsToDevicePixels="False">    
+                <Grid.RenderTransform>
+                    <TranslateTransform
+            x:Name="NoteTransform"/>
+                </Grid.RenderTransform>
 
-            <TextBlock
-                x:Name="FretNumberText"
-                Text="7"
-                Foreground="White"
-                FontSize="20"
-                FontWeight="Bold"
-                Canvas.Left="666"
-                Canvas.Top="36"/>
+                <Ellipse
+        x:Name="NoteMarker"
+        Fill="#3FA9F5"
+        Stroke="White"
+        StrokeThickness="3"
+        SnapsToDevicePixels="True"/>
+
+                <TextBlock
+        x:Name="FretNumberText"
+        Text="7"
+        Foreground="White"
+        FontSize="20"
+        FontWeight="Bold"
+        HorizontalAlignment="Center"
+        VerticalAlignment="Center"
+        TextAlignment="Center"/>
+            </Grid>
         </Canvas>
     </Grid>
 </UserControl>

@@ -2,6 +2,7 @@
 using NAudio.Wave;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -24,13 +25,26 @@ namespace tab_trainer
         private TextBlock? _inputLevelText;
 
         private double _notePosition = 650;
+        private double _noteStartX;
+
+        private readonly Stopwatch _noteTravelClock = new();
+
+        private const double NotePixelsPerSecond = 187.5;
+        private double NoteTravelDurationSeconds =>
+    Math.Max(
+        (_noteStartX - HighwayControl.PlayLineX) /
+        NotePixelsPerSecond,
+        0.1);
+
         private double _smoothedInputLevel;
         private Song? _loadedSong;
         private readonly GuitarProService _guitarProService = new();
+        private bool _isAnimating;
 
         public MainWindow()
         {
             InitializeComponent();
+            CompositionTarget.Rendering += OnRendering;
 
             BuildChordMenu();
             SelectChord(ChordLibrary.GetByName("G"), updateStatus: false);
@@ -207,6 +221,10 @@ namespace tab_trainer
 
         private void StartButton_Click(object sender, RoutedEventArgs e)
         {
+            if (_animationTimer.IsEnabled)
+            {
+                return;
+            }
             if (InputDeviceComboBox.SelectedIndex < 0)
             {
                 UpdateStatus(
@@ -222,12 +240,15 @@ namespace tab_trainer
                 return;
             }
 
-            _notePosition = HighwayControl.DefaultNoteStartX;
+            _noteStartX = Highway.NoteSpawnX;
+            _notePosition = _noteStartX;
+            _noteTravelClock.Restart();
 
             Highway.ResetPlayback();
             Highway.StartPlayback();
+            Highway.SetNotePosition(_notePosition);
 
-            _animationTimer.Start();
+            _isAnimating = true;
             UpdateStatus("Listening...", StatusKind.Listening);
         }
 
@@ -341,7 +362,18 @@ namespace tab_trainer
     object? sender,
     EventArgs e)
         {
-            _notePosition -= 3;
+            double elapsedSeconds =
+     _noteTravelClock.Elapsed.TotalSeconds;
+
+            double progress =
+                Math.Clamp(
+                    elapsedSeconds / NoteTravelDurationSeconds,
+                    0,
+                    1);
+
+            _notePosition =
+                _noteStartX -
+                ((_noteStartX - HighwayControl.PlayLineX) * progress);
 
             Highway.SetNotePosition(_notePosition);
 
@@ -351,21 +383,37 @@ namespace tab_trainer
 
                 if (Highway.ShowNextNote())
                 {
-                    _notePosition = HighwayControl.DefaultNoteStartX;
+                    _noteStartX = Highway.NoteSpawnX;
+                    _notePosition = _noteStartX;
+
+                    _noteTravelClock.Restart();
+
                     Highway.SetNotePosition(_notePosition);
                 }
                 else
                 {
-                    _animationTimer.Stop();
+                    _isAnimating = false;
+                    _noteTravelClock.Stop();
+
                     Highway.StopPlayback();
+                    StopAudioInput();
 
                     UpdateStatus(
                         "Reached the end of the imported notes",
                         StatusKind.Success);
                 }
             }
+        }
+
+        private void OnRendering(object? sender, EventArgs e)
+        {
+            if (!_isAnimating)
+            {
+                return;
             }
-        
+
+            AnimationTimer_Tick(sender, e);
+        }
 
 
         private void OpenGuitarPro_Click(object sender, RoutedEventArgs e)
@@ -390,12 +438,15 @@ namespace tab_trainer
                 Song song = _loadedSong;
 
                 Highway.LoadSong(song);
-
                 if (!Highway.ShowNextNote())
                 {
                     UpdateStatus(
                         "The imported song contains no playable six-string guitar notes",
                         StatusKind.Warning);
+                }
+                else
+                {
+                    Highway.SetNotePosition(Highway.NoteSpawnX);
                 }
 
                 int measureCount = song.Tracks
@@ -508,7 +559,7 @@ namespace tab_trainer
             object? sender,
             EventArgs e)
         {
-            _animationTimer.Stop();
+            _isAnimating = false;
             Highway.StopPlayback();
             StopAudioInput();
         }

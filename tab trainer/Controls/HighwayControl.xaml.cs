@@ -1,9 +1,11 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows.Controls;
 using System.Windows.Media;
 using tab_trainer.Models;
+using tab_trainer.Rendering;
 
 namespace tab_trainer.Controls
 {
@@ -11,14 +13,29 @@ namespace tab_trainer.Controls
     {
         public const double PlayLineX = 150;
         public const double DefaultNoteStartX = 650;
+        public double NoteSpawnX =>
+     Math.Max(
+         HighwayCanvas.ActualWidth - NoteVisual.Width,
+         PlayLineX);
 
         private const double FirstStringTop = 27;
         private const double StringSpacing = 60;
-        private const double FretTextOffsetX = 16;
-        private const double FretTextOffsetY = 9;
+       
+
+        // The note travels 200 pixels for every second of song time.
+        private const double PixelsPerSecond = 187.5;
+
+        // This places a note at DefaultNoteStartX when playback begins.
+        private const double LeadInSeconds =
+            (DefaultNoteStartX - PlayLineX) / PixelsPerSecond;
+
+        private const double NotePassedDistance = 50;
 
         private readonly List<SongNote> _timeline = new();
         private readonly Stopwatch _playbackClock = new();
+
+        private readonly HighwayRenderer _renderer =
+            new(PlayLineX, PixelsPerSecond);
 
         private Song? _song;
         private int _currentIndex;
@@ -29,14 +46,18 @@ namespace tab_trainer.Controls
         }
 
         public double CurrentTimeSeconds =>
-            _playbackClock.Elapsed.TotalSeconds;
+            _playbackClock.Elapsed.TotalSeconds - LeadInSeconds;
 
         public bool IsPlaying =>
             _playbackClock.IsRunning;
 
+        public bool HasPlayableNotes =>
+        _renderer.NoteCount > 0;
+
         public void LoadSong(Song song)
         {
             _song = song;
+            _renderer.LoadSong(song);
 
             _playbackClock.Reset();
             _timeline.Clear();
@@ -73,6 +94,31 @@ namespace tab_trainer.Controls
             ResetNote();
         }
 
+        public bool UpdatePlaybackFrame()
+        {
+
+            NoteVisual? currentNote =
+    _renderer.GetCurrentNote(CurrentTimeSeconds);
+
+            if (currentNote != null)
+            {
+                DisplayNote(
+                    currentNote.StringNumber,
+                    currentNote.Fret,
+                    currentNote.X);
+
+                if (currentNote.IsHit)
+                {
+                    MarkNoteReached();
+                }
+
+                return true;
+            }
+            return false;
+        }
+
+        // Temporary method retained while MainWindow still uses
+        // the original one-note-at-a-time animation.
         public bool ShowNextNote()
         {
             if (_currentIndex >= _timeline.Count)
@@ -90,24 +136,18 @@ namespace tab_trainer.Controls
         }
 
         public void DisplayNote(
-            int stringNumber,
-            int fret,
-            double horizontalPosition = DefaultNoteStartX)
+    int stringNumber,
+    int fret,
+    double horizontalPosition = DefaultNoteStartX)
         {
             double noteTop =
                 FirstStringTop +
                 ((stringNumber - 1) * StringSpacing);
 
-            Canvas.SetLeft(NoteMarker, horizontalPosition);
-            Canvas.SetTop(NoteMarker, noteTop);
+            Canvas.SetLeft(NoteVisual, horizontalPosition);
+            Canvas.SetTop(NoteVisual, noteTop);
 
-            Canvas.SetLeft(
-                FretNumberText,
-                horizontalPosition + FretTextOffsetX);
-
-            Canvas.SetTop(
-                FretNumberText,
-                noteTop + FretTextOffsetY);
+            NoteTransform.X = 0;
 
             FretNumberText.Text = fret.ToString();
             NoteMarker.Fill = Brushes.DodgerBlue;
@@ -115,11 +155,16 @@ namespace tab_trainer.Controls
 
         public void SetNotePosition(double horizontalPosition)
         {
-            Canvas.SetLeft(NoteMarker, horizontalPosition);
+            double basePosition =
+                Canvas.GetLeft(NoteVisual);
 
-            Canvas.SetLeft(
-                FretNumberText,
-                horizontalPosition + FretTextOffsetX);
+            if (double.IsNaN(basePosition))
+            {
+                basePosition = DefaultNoteStartX;
+            }
+
+            NoteTransform.X =
+                horizontalPosition - basePosition;
         }
 
         public void MarkNoteReached()
@@ -129,7 +174,9 @@ namespace tab_trainer.Controls
 
         public void ResetNote()
         {
-            SetNotePosition(DefaultNoteStartX);
+            Canvas.SetLeft(NoteVisual, NoteSpawnX);
+            NoteTransform.X = 0;
+
             NoteMarker.Fill = Brushes.DodgerBlue;
         }
     }

@@ -1,4 +1,5 @@
-﻿using Microsoft.Win32;
+﻿using tab_trainer.Results;
+using Microsoft.Win32;
 using NAudio.Wave;
 using System;
 using System.Collections.Generic;
@@ -18,9 +19,11 @@ namespace tab_trainer
     public partial class MainWindow : Window
     {
         private readonly DispatcherTimer _animationTimer;
+        private readonly AudioInputService _audioInputService = new();
+
         private readonly List<WaveInCapabilities> _inputDevices = new();
 
-        private WaveInEvent? _waveIn;
+        
         private ProgressBar? _inputLevelMeter;
         private TextBlock? _inputLevelText;
 
@@ -36,14 +39,57 @@ namespace tab_trainer
         NotePixelsPerSecond,
         0.1);
 
-        private double _smoothedInputLevel;
+       
         private Song? _loadedSong;
         private readonly GuitarProService _guitarProService = new();
+        private readonly SongStatisticsService _songStatisticsService = new();
+        private readonly SongInformationFormatter _songInformationFormatter = new();
+        private readonly SongImportCoordinator _songImportCoordinator;
         private bool _isAnimating;
+        private void AudioInputService_InputLevelChanged(
+    object? sender,
+    double displayedLevel)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_inputLevelMeter is not null)
+                {
+                    _inputLevelMeter.Value = displayedLevel;
+                }
+
+                if (_inputLevelText is not null)
+                {
+                    _inputLevelText.Text =
+                        $"Input level: {displayedLevel:0}%";
+                }
+            });
+        }
+
+        private void AudioInputService_RecordingStoppedUnexpectedly(
+            object? sender,
+            Exception exception)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                UpdateStatus(
+                    "Audio recording stopped unexpectedly",
+                    StatusKind.Error);
+
+                MessageBox.Show(
+                    exception.Message,
+                    "Audio recording stopped",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            });
+        }
 
         public MainWindow()
         {
             InitializeComponent();
+            _songImportCoordinator = new SongImportCoordinator(
+            _guitarProService,
+            _songStatisticsService,
+            _songInformationFormatter);
             CompositionTarget.Rendering += OnRendering;
 
             BuildChordMenu();
@@ -57,6 +103,13 @@ namespace tab_trainer
             _animationTimer.Tick += AnimationTimer_Tick;
 
             CreateInputLevelMeter();
+
+            _audioInputService.InputLevelChanged +=
+                AudioInputService_InputLevelChanged;
+
+            _audioInputService.RecordingStoppedUnexpectedly +=
+                AudioInputService_RecordingStoppedUnexpectedly;
+
             LoadInputDevices();
 
             UpdateStatus("Ready", StatusKind.Ready);
@@ -177,10 +230,11 @@ namespace tab_trainer
             InputDeviceComboBox.Items.Clear();
             _inputDevices.Clear();
 
-            for (int i = 0; i < WaveIn.DeviceCount; i++)
-            {
-                WaveInCapabilities device = WaveIn.GetCapabilities(i);
+            _audioInputService.RefreshInputDevices();
 
+            foreach (WaveInCapabilities device
+                     in _audioInputService.InputDevices)
+            {
                 _inputDevices.Add(device);
                 InputDeviceComboBox.Items.Add(device);
             }
@@ -200,23 +254,8 @@ namespace tab_trainer
                 return;
             }
 
-            int usbDeviceIndex = -1;
-
-            for (int i = 0; i < _inputDevices.Count; i++)
-            {
-                string deviceName = _inputDevices[i].ProductName;
-
-                if (deviceName.Contains(
-                    "USB Audio",
-                    StringComparison.OrdinalIgnoreCase))
-                {
-                    usbDeviceIndex = i;
-                    break;
-                }
-            }
-
             InputDeviceComboBox.SelectedIndex =
-                usbDeviceIndex >= 0 ? usbDeviceIndex : 0;
+                _audioInputService.FindPreferredDeviceIndex();
         }
 
         private void StartButton_Click(object sender, RoutedEventArgs e)
@@ -254,30 +293,17 @@ namespace tab_trainer
 
         private bool StartAudioInput()
         {
-            StopAudioInput();
-
             try
             {
-                _waveIn = new WaveInEvent
-                {
-                    DeviceNumber = InputDeviceComboBox.SelectedIndex,
-                    WaveFormat = new WaveFormat(
-                        sampleRate: 44100,
-                        channels: 1),
-                    BufferMilliseconds = 40
-                };
-
-                _waveIn.DataAvailable += WaveIn_DataAvailable;
-                _waveIn.RecordingStopped += WaveIn_RecordingStopped;
-
-                _waveIn.StartRecording();
+                _audioInputService.Start(
+                    InputDeviceComboBox.SelectedIndex);
 
                 Title = "Tab Trainer — listening to guitar";
                 return true;
             }
             catch (Exception exception)
             {
-                StopAudioInput();
+                _audioInputService.Stop();
 
                 UpdateStatus(
                     "The selected audio input could not be started",
@@ -294,69 +320,9 @@ namespace tab_trainer
             }
         }
 
-        private void WaveIn_DataAvailable(
-            object? sender,
-            WaveInEventArgs e)
-        {
-            double maximumSample = 0;
+       
 
-            for (int index = 0; index < e.BytesRecorded; index += 2)
-            {
-                short sample = BitConverter.ToInt16(e.Buffer, index);
-                double sampleLevel = Math.Abs(sample / 32768.0);
-
-                if (sampleLevel > maximumSample)
-                {
-                    maximumSample = sampleLevel;
-                }
-            }
-
-            double percentage = maximumSample * 100;
-
-            _smoothedInputLevel =
-                (_smoothedInputLevel * 0.72) +
-                (percentage * 0.28);
-
-            Dispatcher.BeginInvoke(() =>
-            {
-                double displayedLevel =
-                    Math.Clamp(_smoothedInputLevel, 0, 100);
-
-                if (_inputLevelMeter is not null)
-                {
-                    _inputLevelMeter.Value = displayedLevel;
-                }
-
-                if (_inputLevelText is not null)
-                {
-                    _inputLevelText.Text =
-                        $"Input level: {displayedLevel:0}%";
-                }
-            });
-        }
-
-        private void WaveIn_RecordingStopped(
-            object? sender,
-            StoppedEventArgs e)
-        {
-            if (e.Exception is null)
-            {
-                return;
-            }
-
-            Dispatcher.BeginInvoke(() =>
-            {
-                UpdateStatus(
-                    "Audio recording stopped unexpectedly",
-                    StatusKind.Error);
-
-                MessageBox.Show(
-                    e.Exception.Message,
-                    "Audio recording stopped",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-            });
-        }
+       
 
         private void AnimationTimer_Tick(
     object? sender,
@@ -434,10 +400,14 @@ namespace tab_trainer
 
             try
             {
-                _loadedSong = _guitarProService.Load(dialog.FileName);
+                SongImportResult result =
+               _songImportCoordinator.Import(dialog.FileName);
+
+                _loadedSong = result.Song;
                 Song song = _loadedSong;
 
                 Highway.LoadSong(song);
+
                 if (!Highway.ShowNextNote())
                 {
                     UpdateStatus(
@@ -449,34 +419,12 @@ namespace tab_trainer
                     Highway.SetNotePosition(Highway.NoteSpawnX);
                 }
 
-                int measureCount = song.Tracks
-                    .Sum(track => track.Measures.Count);
-
-                int beatCount = song.Tracks
-                    .SelectMany(track => track.Measures)
-                    .Sum(measure => measure.Beats.Count);
-
-                int noteCount = song.Tracks
-                    .SelectMany(track => track.Measures)
-                    .SelectMany(measure => measure.Beats)
-                    .Sum(beat => beat.Notes.Count);
-
                 UpdateStatus(
-                    $"Loaded {noteCount:N0} notes from {song.Title}",
+                    result.StatusMessage,
                     StatusKind.Success);
 
                 MessageBox.Show(
-                    $"Title: {song.Title}\n" +
-                    $"Artist: {song.Artist}\n" +
-                    $"Album: {song.Album}\n" +
-                    $"Tempo: {song.Tempo} BPM\n" +
-                    $"Time signature: " +
-                    $"{song.TimeSignatureNumerator}/" +
-                    $"{song.TimeSignatureDenominator}\n\n" +
-                    $"Tracks: {song.Tracks.Count:N0}\n" +
-                    $"Measures: {measureCount:N0}\n" +
-                    $"Beats: {beatCount:N0}\n" +
-                    $"Notes: {noteCount:N0}",
+                    result.InformationText,
                     "Imported Song Information",
                     MessageBoxButton.OK,
                     MessageBoxImage.Information);
@@ -534,25 +482,7 @@ namespace tab_trainer
 
         private void StopAudioInput()
         {
-            if (_waveIn is null)
-            {
-                return;
-            }
-
-            _waveIn.DataAvailable -= WaveIn_DataAvailable;
-            _waveIn.RecordingStopped -= WaveIn_RecordingStopped;
-
-            try
-            {
-                _waveIn.StopRecording();
-            }
-            catch
-            {
-                // The device may already have stopped.
-            }
-
-            _waveIn.Dispose();
-            _waveIn = null;
+            _audioInputService.Stop();
         }
 
         private void MainWindow_Closed(

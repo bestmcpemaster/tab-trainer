@@ -1,10 +1,10 @@
-﻿namespace tab_trainer.Playback
+﻿using System.Diagnostics;
+
+namespace tab_trainer.Playback
 {
     public sealed class PlaybackSession
     {
-        private readonly PlaybackController _playbackController = new();
-
-        private bool _noteCompleted;
+        private readonly Stopwatch _playbackClock = new();
 
         public PlaybackState State { get; private set; } =
             PlaybackState.Idle;
@@ -12,55 +12,31 @@
         public bool IsRunning =>
             State == PlaybackState.Playing;
 
-        public double CurrentPosition =>
-            _playbackController.CurrentPosition;
+        public double CurrentTimeSeconds =>
+            _playbackClock.Elapsed.TotalSeconds;
 
-        public bool NoteCompleted =>
-            _noteCompleted;
-
-        public void Start(
-            double startX,
-            double playLineX)
+        public void Start()
         {
-            _noteCompleted = false;
             State = PlaybackState.Playing;
-
-            _playbackController.Start(
-                startX,
-                playLineX);
-        }
-
-        public PlaybackUpdateResult Update()
-        {
-            PlaybackUpdateResult update =
-                _playbackController.Update();
-
-            _noteCompleted =
-                update.NoteCompleted;
-
-            return update;
-        }
-
-        public void RestartNote(double startX)
-        {
-            _noteCompleted = false;
-
-            _playbackController.RestartNote(startX);
+            _playbackClock.Restart();
         }
 
         public void Stop()
         {
-            _noteCompleted = false;
             State = PlaybackState.Idle;
-
-            _playbackController.Stop();
+            _playbackClock.Stop();
         }
+
         public void Complete()
         {
-            _noteCompleted = false;
             State = PlaybackState.Finished;
+            _playbackClock.Stop();
+        }
 
-            _playbackController.Stop();
+        public void Reset()
+        {
+            State = PlaybackState.Idle;
+            _playbackClock.Reset();
         }
     }
 }

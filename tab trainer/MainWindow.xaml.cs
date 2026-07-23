@@ -34,7 +34,7 @@ namespace tab_trainer
         private readonly SongImportCoordinator _songImportCoordinator;
         private readonly PlaybackSession _playbackSession = new();
         private readonly ChordPresenter _chordPresenter;
-        private bool _isAnimating;
+       
         private void AudioInputService_InputLevelChanged(
     object? sender,
     double displayedLevel)
@@ -204,6 +204,18 @@ namespace tab_trainer
                 return;
             }
 
+            if (!Highway.HasPlayableNotes)
+            {
+                UpdateStatus(
+                    "Import a song containing playable guitar notes before starting",
+                    StatusKind.Warning);
+
+                MessageBox.Show(
+                    "Please import a song containing playable six-string guitar notes.");
+
+                return;
+            }
+
             if (InputDeviceComboBox.SelectedIndex < 0)
             {
                 UpdateStatus(
@@ -221,17 +233,10 @@ namespace tab_trainer
                 return;
             }
 
-            _playbackSession.Start(
-                Highway.NoteSpawnX,
-                HighwayControl.PlayLineX);
+            Highway.ResetNote();
+            _playbackSession.Start();
 
-            Highway.ResetPlayback();
-            Highway.StartPlayback();
-
-            Highway.SetNotePosition(
-                _playbackSession.CurrentPosition);
-
-            _isAnimating = true;
+            
 
             UpdateStatus(
                 "Listening...",
@@ -272,38 +277,22 @@ namespace tab_trainer
 
 
         private void AnimationTimer_Tick(
-     object? sender,
-     EventArgs e)
+    object? sender,
+    EventArgs e)
         {
-            PlaybackUpdateResult playbackUpdate =
-                _playbackSession.Update();
+            bool noteDisplayed =
+                Highway.UpdatePlaybackFrame(
+                    _playbackSession.CurrentTimeSeconds);
 
-            Highway.SetNotePosition(
-                playbackUpdate.CurrentPosition);
-
-            if (!_playbackSession.NoteCompleted)
+            if (noteDisplayed)
             {
                 return;
             }
 
-            Highway.MarkNoteReached();
+           
 
-            if (Highway.ShowNextNote())
-            {
-                _playbackSession.RestartNote(
-                    Highway.NoteSpawnX);
-
-                Highway.SetNotePosition(
-                    _playbackSession.CurrentPosition);
-
-                return;
-            }
-
-            _isAnimating = false;
 
             _playbackSession.Complete();
-
-            Highway.StopPlayback();
             StopAudioInput();
 
             UpdateStatus(
@@ -350,7 +339,7 @@ namespace tab_trainer
 
                 Highway.LoadSong(song);
 
-                if (!Highway.ShowNextNote())
+                if (!Highway.HasPlayableNotes)
                 {
                     UpdateStatus(
                         "The imported song contains no playable six-string guitar notes",
@@ -358,7 +347,7 @@ namespace tab_trainer
                 }
                 else
                 {
-                    Highway.SetNotePosition(Highway.NoteSpawnX);
+                    Highway.ResetNote();
                 }
 
                 UpdateStatus(
@@ -431,11 +420,9 @@ namespace tab_trainer
     object? sender,
     EventArgs e)
         {
-            _isAnimating = false;
+           
 
             _playbackSession.Stop();
-
-            Highway.StopPlayback();
             StopAudioInput();
         }
 

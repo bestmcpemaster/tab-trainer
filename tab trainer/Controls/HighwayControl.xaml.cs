@@ -13,10 +13,13 @@ namespace tab_trainer.Controls
     {
         public const double PlayLineX = 150;
         public const double DefaultNoteStartX = 650;
+
         public double NoteSpawnX =>
-     Math.Max(
-         HighwayCanvas.ActualWidth - NoteVisual.Width,
-         PlayLineX);
+            Math.Max(
+                HighwayCanvas.ActualWidth - NoteVisual.Width,
+                PlayLineX);
+
+        
 
         private const double FirstStringTop = 27;
         private const double StringSpacing = 60;
@@ -27,12 +30,13 @@ namespace tab_trainer.Controls
 
         // This places a note at DefaultNoteStartX when playback begins.
         private const double LeadInSeconds =
-            (DefaultNoteStartX - PlayLineX) / PixelsPerSecond;
+    (DefaultNoteStartX - PlayLineX) /
+    PixelsPerSecond;
 
         private const double NotePassedDistance = 50;
 
         private readonly List<SongNote> _timeline = new();
-        private readonly Stopwatch _playbackClock = new();
+       
 
         private readonly HighwayRenderer _renderer =
             new(PlayLineX, PixelsPerSecond);
@@ -45,12 +49,7 @@ namespace tab_trainer.Controls
             InitializeComponent();
         }
 
-        public double CurrentTimeSeconds =>
-            _playbackClock.Elapsed.TotalSeconds - LeadInSeconds;
-
-        public bool IsPlaying =>
-            _playbackClock.IsRunning;
-
+       
         public bool HasPlayableNotes =>
         _renderer.NoteCount > 0;
 
@@ -59,7 +58,6 @@ namespace tab_trainer.Controls
             _song = song;
             _renderer.LoadSong(song);
 
-            _playbackClock.Reset();
             _timeline.Clear();
 
             _timeline.AddRange(
@@ -76,45 +74,40 @@ namespace tab_trainer.Controls
             _currentIndex = 0;
         }
 
-        public void StartPlayback()
-        {
-            _playbackClock.Restart();
-        }
 
-        public void StopPlayback()
-        {
-            _playbackClock.Stop();
-        }
 
         public void ResetPlayback()
         {
-            _playbackClock.Reset();
             _currentIndex = 0;
-
             ResetNote();
         }
 
-        public bool UpdatePlaybackFrame()
+        public bool UpdatePlaybackFrame(
+     double playbackTimeSeconds)
         {
+            double rendererTimeSeconds =
+                playbackTimeSeconds - LeadInSeconds;
 
             NoteVisual? currentNote =
-    _renderer.GetCurrentNote(CurrentTimeSeconds);
+                _renderer.GetCurrentNote(
+                    rendererTimeSeconds);
 
-            if (currentNote != null)
+            if (currentNote is null)
             {
-                DisplayNote(
-                    currentNote.StringNumber,
-                    currentNote.Fret,
-                    currentNote.X);
-
-                if (currentNote.IsHit)
-                {
-                    MarkNoteReached();
-                }
-
-                return true;
+                return false;
             }
-            return false;
+
+            DisplayNote(
+                currentNote.StringNumber,
+                currentNote.Fret,
+                currentNote.X);
+
+            if (currentNote.IsHit)
+            {
+                MarkNoteReached();
+            }
+
+            return true;
         }
 
         // Temporary method retained while MainWindow still uses

@@ -11,7 +11,6 @@ namespace tab_trainer.Rendering
         private const double StringSpacing = 60;
         private const double NoteStartX = 650;
 
-
         private readonly List<SongNote> _timeline = new();
 
         private double _timelineStartSeconds;
@@ -52,16 +51,16 @@ namespace tab_trainer.Rendering
         }
 
         private NoteVisual BuildNoteVisual(
-    SongNote note,
-    double currentTimeSeconds)
+            SongNote note,
+            double currentTimeSeconds)
         {
             double relativeStartTime =
                 note.StartTimeSeconds - _timelineStartSeconds;
 
             double calculatedX =
-            PlayLineX +
-            ((relativeStartTime - currentTimeSeconds) *
-             PixelsPerSecond);
+                PlayLineX +
+                ((relativeStartTime - currentTimeSeconds) *
+                 PixelsPerSecond);
 
             double x = Math.Min(
                 calculatedX,
@@ -80,16 +79,20 @@ namespace tab_trainer.Rendering
                 IsHit = x <= PlayLineX
             };
         }
-        public NoteVisual? GetCurrentNote(double currentTimeSeconds)
+
+        public NoteVisual? GetCurrentNote(
+            double currentTimeSeconds)
         {
             foreach (SongNote note in _timeline)
             {
                 double relativeStartTime =
-     note.StartTimeSeconds - _timelineStartSeconds;
+                    note.StartTimeSeconds -
+                    _timelineStartSeconds;
 
                 double x =
                     PlayLineX +
-                    ((relativeStartTime - currentTimeSeconds) *
+                    ((relativeStartTime -
+                      currentTimeSeconds) *
                      PixelsPerSecond);
 
                 if (x < PlayLineX - 50)
@@ -98,8 +101,8 @@ namespace tab_trainer.Rendering
                 }
 
                 return BuildNoteVisual(
-                note,
-                currentTimeSeconds);
+                    note,
+                    currentTimeSeconds);
             }
 
             return null;
@@ -114,11 +117,13 @@ namespace tab_trainer.Rendering
             foreach (SongNote note in _timeline)
             {
                 double relativeStartTime =
-    note.StartTimeSeconds - _timelineStartSeconds;
+                    note.StartTimeSeconds -
+                    _timelineStartSeconds;
 
                 double x =
                     PlayLineX +
-                    ((relativeStartTime - currentTimeSeconds) *
+                    ((relativeStartTime -
+                      currentTimeSeconds) *
                      PixelsPerSecond);
 
                 if (x < 0)
@@ -132,9 +137,9 @@ namespace tab_trainer.Rendering
                 }
 
                 visibleNotes.Add(
-    BuildNoteVisual(
-        note,
-        currentTimeSeconds));
+                    BuildNoteVisual(
+                        note,
+                        currentTimeSeconds));
             }
 
             return visibleNotes;

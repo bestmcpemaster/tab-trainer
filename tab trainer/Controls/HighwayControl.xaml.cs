@@ -29,9 +29,7 @@ namespace tab_trainer.Controls
         private const double PixelsPerSecond = 187.5;
 
         // This places a note at DefaultNoteStartX when playback begins.
-        private const double LeadInSeconds =
-    (DefaultNoteStartX - PlayLineX) /
-    PixelsPerSecond;
+        
 
         private const double NotePassedDistance = 50;
 
@@ -83,14 +81,21 @@ namespace tab_trainer.Controls
         }
 
         public bool UpdatePlaybackFrame(
-     double playbackTimeSeconds)
+    double playbackTimeSeconds)
         {
+            double leadInSeconds =
+                Math.Max(
+                    NoteSpawnX - PlayLineX,
+                    0) /
+                PixelsPerSecond;
+
             double rendererTimeSeconds =
-                playbackTimeSeconds - LeadInSeconds;
+                playbackTimeSeconds - leadInSeconds;
 
             NoteVisual? currentNote =
                 _renderer.GetCurrentNote(
-                    rendererTimeSeconds);
+                    rendererTimeSeconds,
+                    NoteSpawnX);
 
             if (currentNote is null)
             {

@@ -9,11 +9,13 @@ namespace tab_trainer.Rendering
     {
         private const double FirstStringTop = 27;
         private const double StringSpacing = 60;
-        private const double NoteStartX = 650;
+        private const double NoteWidth = 46;
 
         private readonly List<SongNote> _timeline = new();
 
-        private double _timelineStartSeconds;
+        private int _currentIndex;
+        private double _currentNoteStartTimeSeconds;
+        private bool _advanceOnNextFrame;
 
         public HighwayRenderer(
             double playLineX,
@@ -44,68 +46,60 @@ namespace tab_trainer.Rendering
                     .OrderBy(note => note.StartTimeSeconds)
                     .ThenBy(note => note.StringNumber));
 
-            _timelineStartSeconds =
-                _timeline.Count > 0
-                    ? _timeline[0].StartTimeSeconds
-                    : 0;
-        }
-
-        private NoteVisual BuildNoteVisual(
-            SongNote note,
-            double currentTimeSeconds)
-        {
-            double relativeStartTime =
-                note.StartTimeSeconds - _timelineStartSeconds;
-
-            double calculatedX =
-                PlayLineX +
-                ((relativeStartTime - currentTimeSeconds) *
-                 PixelsPerSecond);
-
-            double x = Math.Min(
-                calculatedX,
-                NoteStartX);
-
-            double y =
-                FirstStringTop +
-                ((note.StringNumber - 1) * StringSpacing);
-
-            return new NoteVisual
-            {
-                X = x,
-                Y = y,
-                StringNumber = note.StringNumber,
-                Fret = note.Fret,
-                IsHit = x <= PlayLineX
-            };
+            _currentIndex = 0;
+            _currentNoteStartTimeSeconds = double.NaN;
+            _advanceOnNextFrame = false;
         }
 
         public NoteVisual? GetCurrentNote(
-            double currentTimeSeconds)
+            double currentTimeSeconds,
+            double noteSpawnX)
         {
-            foreach (SongNote note in _timeline)
+            if (_advanceOnNextFrame)
             {
-                double relativeStartTime =
-                    note.StartTimeSeconds -
-                    _timelineStartSeconds;
+                _currentIndex++;
+                _currentNoteStartTimeSeconds =
+                    currentTimeSeconds;
 
-                double x =
-                    PlayLineX +
-                    ((relativeStartTime -
-                      currentTimeSeconds) *
-                     PixelsPerSecond);
-
-                if (x < PlayLineX - 50)
-                {
-                    continue;
-                }
-
-                return BuildNoteVisual(
-                    note,
-                    currentTimeSeconds);
+                _advanceOnNextFrame = false;
             }
 
-            return null;
+            if (_currentIndex >= _timeline.Count)
+            {
+                return null;
+            }
+
+            if (double.IsNaN(
+                _currentNoteStartTimeSeconds))
+            {
+                _currentNoteStartTimeSeconds =
+                    currentTimeSeconds;
+            }
+
+            SongNote note =
+                _timeline[_currentIndex];
+
+            double elapsedSeconds =
+                currentTimeSeconds -
+                _currentNoteStartTimeSeconds;
+
+            double x =
+                noteSpawnX -
+                (elapsedSeconds * PixelsPerSecond);
+
+            bool isHit =
+                x <= PlayLineX;
+
+            if (isHit)
+            {
+                x = PlayLineX;
+                _advanceOnNextFrame = true;
+            }
+
+            return BuildNoteVisual(
+                note,
+                x,
+                isHit);
         }
 
         public IReadOnlyList<NoteVisual> GetVisibleNotes(
@@ -114,35 +108,42 @@ namespace tab_trainer.Rendering
         {
             List<NoteVisual> visibleNotes = new();
 
-            foreach (SongNote note in _timeline)
+            double noteSpawnX =
+                Math.Max(
+                    viewportWidth - NoteWidth,
+                    PlayLineX);
+
+            NoteVisual? currentNote =
+                GetCurrentNote(
+                    currentTimeSeconds,
+                    noteSpawnX);
+
+            if (currentNote is not null)
             {
-                double relativeStartTime =
-                    note.StartTimeSeconds -
-                    _timelineStartSeconds;
-
-                double x =
-                    PlayLineX +
-                    ((relativeStartTime -
-                      currentTimeSeconds) *
-                     PixelsPerSecond);
-
-                if (x < 0)
-                {
-                    continue;
-                }
-
-                if (x > viewportWidth)
-                {
-                    break;
-                }
-
-                visibleNotes.Add(
-                    BuildNoteVisual(
-                        note,
-                        currentTimeSeconds));
+                visibleNotes.Add(currentNote);
             }
 
             return visibleNotes;
+        }
+
+        private static NoteVisual BuildNoteVisual(
+            SongNote note,
+            double x,
+            bool isHit)
+        {
+            double y =
+                FirstStringTop +
+                ((note.StringNumber - 1) *
+                 StringSpacing);
+
+            return new NoteVisual
+            {
+                X = x,
+                Y = y,
+                StringNumber = note.StringNumber,
+                Fret = note.Fret,
+                IsHit = isHit
+            };
         }
     }
 }

@@ -96,10 +96,9 @@ namespace tab_trainer.Rendering
                 _advanceOnNextFrame = true;
             }
 
-            return BuildNoteVisual(
-                note,
-                x,
-                isHit);
+            return CreateNoteVisual(
+    note,
+    x);
         }
 
         public IReadOnlyList<NoteVisual> GetVisibleNotes(
@@ -120,21 +119,22 @@ namespace tab_trainer.Rendering
 
             if (currentNote is not null)
             {
-                visibleNotes.Add(currentNote);
+                visibleNotes.Add(
+    CreateNoteVisual(
+        _timeline[_currentIndex],
+        currentNote.X));
             }
 
             return visibleNotes;
         }
 
-        private static NoteVisual BuildNoteVisual(
-            SongNote note,
-            double x,
-            bool isHit)
+        public NoteVisual CreateNoteVisual(
+     SongNote note,
+     double x)
         {
             double y =
                 FirstStringTop +
-                ((note.StringNumber - 1) *
-                 StringSpacing);
+                ((note.StringNumber - 1) * StringSpacing);
 
             return new NoteVisual
             {
@@ -142,7 +142,7 @@ namespace tab_trainer.Rendering
                 Y = y,
                 StringNumber = note.StringNumber,
                 Fret = note.Fret,
-                IsHit = isHit
+                IsHit = x <= PlayLineX
             };
         }
     }

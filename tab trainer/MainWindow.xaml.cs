@@ -8,17 +8,18 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Threading;
 using tab_trainer.Controls;
+using tab_trainer.Playback;
 using tab_trainer.Data;
 using tab_trainer.Models;
 using tab_trainer.Services;
+using tab_trainer.Presentation;
 
 namespace tab_trainer
 {
     public partial class MainWindow : Window
     {
-        private readonly DispatcherTimer _animationTimer;
+        
         private readonly AudioInputService _audioInputService = new();
 
         private readonly List<WaveInCapabilities> _inputDevices = new();
@@ -27,24 +28,14 @@ namespace tab_trainer
         private ProgressBar? _inputLevelMeter;
         private TextBlock? _inputLevelText;
 
-        private double _notePosition = 650;
-        private double _noteStartX;
-
-        private readonly Stopwatch _noteTravelClock = new();
-
-        private const double NotePixelsPerSecond = 187.5;
-        private double NoteTravelDurationSeconds =>
-    Math.Max(
-        (_noteStartX - HighwayControl.PlayLineX) /
-        NotePixelsPerSecond,
-        0.1);
+      
 
        
         private Song? _loadedSong;
-        private readonly GuitarProService _guitarProService = new();
-        private readonly SongStatisticsService _songStatisticsService = new();
-        private readonly SongInformationFormatter _songInformationFormatter = new();
+        
         private readonly SongImportCoordinator _songImportCoordinator;
+        private readonly PlaybackController _playbackController = new();
+        private readonly ChordPresenter _chordPresenter;
         private bool _isAnimating;
         private void AudioInputService_InputLevelChanged(
     object? sender,
@@ -86,21 +77,25 @@ namespace tab_trainer
         public MainWindow()
         {
             InitializeComponent();
+            _chordPresenter = new ChordPresenter(
+            ChordsMenu,
+            ChordDiagram,
+            CurrentChordNameText,
+            StrumDirectionText,
+            StrumDirectionLabel);
+
+            _chordPresenter.ChordSelected +=
+                ChordPresenter_ChordSelected;
             _songImportCoordinator = new SongImportCoordinator(
-            _guitarProService,
-            _songStatisticsService,
-            _songInformationFormatter);
+     new GuitarProService(),
+     new SongStatisticsService(),
+     new SongInformationFormatter());
             CompositionTarget.Rendering += OnRendering;
 
-            BuildChordMenu();
-            SelectChord(ChordLibrary.GetByName("G"), updateStatus: false);
+            _chordPresenter.Initialize("G");
 
-            _animationTimer = new DispatcherTimer
-            {
-                Interval = TimeSpan.FromMilliseconds(16)
-            };
 
-            _animationTimer.Tick += AnimationTimer_Tick;
+
 
             CreateInputLevelMeter();
 
@@ -116,71 +111,15 @@ namespace tab_trainer
 
             Closed += MainWindow_Closed;
         }
-
-        private void BuildChordMenu()
+        private void ChordPresenter_ChordSelected(
+    object? sender,
+    ChordShape chord)
         {
-            ChordsMenu.Items.Clear();
-
-            foreach (ChordShape chord in ChordLibrary.All)
-            {
-                MenuItem chordMenuItem = new()
-                {
-                    Header = chord.Name,
-                    Tag = chord,
-                    IsCheckable = true
-                };
-
-                chordMenuItem.Click += ChordMenuItem_Click;
-                ChordsMenu.Items.Add(chordMenuItem);
-            }
+            UpdateStatus(
+                $"Selected chord: {chord.Name}",
+                StatusKind.Information);
         }
-
-        private void ChordMenuItem_Click(
-            object sender,
-            RoutedEventArgs e)
-        {
-            if (sender is MenuItem menuItem &&
-                menuItem.Tag is ChordShape chord)
-            {
-                SelectChord(chord);
-            }
-        }
-
-        private void SelectChord(
-            ChordShape chord,
-            bool updateStatus = true)
-        {
-            ChordDiagram.Chord = chord;
-            CurrentChordNameText.Text = chord.Name;
-
-            if (chord.Direction == StrumDirection.Up)
-            {
-                StrumDirectionText.Text = "↑";
-                StrumDirectionLabel.Text = "Up strum";
-            }
-            else
-            {
-                StrumDirectionText.Text = "↓";
-                StrumDirectionLabel.Text = "Down strum";
-            }
-
-            foreach (object item in ChordsMenu.Items)
-            {
-                if (item is MenuItem menuItem)
-                {
-                    menuItem.IsChecked =
-                        menuItem.Tag is ChordShape menuChord &&
-                        ReferenceEquals(menuChord, chord);
-                }
-            }
-
-            if (updateStatus)
-            {
-                UpdateStatus(
-                    $"Selected chord: {chord.Name}",
-                    StatusKind.Information);
-            }
-        }
+        
 
         private void CreateInputLevelMeter()
         {
@@ -258,19 +197,24 @@ namespace tab_trainer
                 _audioInputService.FindPreferredDeviceIndex();
         }
 
-        private void StartButton_Click(object sender, RoutedEventArgs e)
+        private void StartButton_Click(
+    object sender,
+    RoutedEventArgs e)
         {
-            if (_animationTimer.IsEnabled)
+            if (_playbackController.IsRunning)
             {
                 return;
             }
+
             if (InputDeviceComboBox.SelectedIndex < 0)
             {
                 UpdateStatus(
                     "Select an audio input device before starting",
                     StatusKind.Warning);
 
-                MessageBox.Show("Please select an audio input device.");
+                MessageBox.Show(
+                    "Please select an audio input device.");
+
                 return;
             }
 
@@ -279,16 +223,21 @@ namespace tab_trainer
                 return;
             }
 
-            _noteStartX = Highway.NoteSpawnX;
-            _notePosition = _noteStartX;
-            _noteTravelClock.Restart();
+            _playbackController.Start(
+                Highway.NoteSpawnX,
+                HighwayControl.PlayLineX);
 
             Highway.ResetPlayback();
             Highway.StartPlayback();
-            Highway.SetNotePosition(_notePosition);
+
+            Highway.SetNotePosition(
+                _playbackController.CurrentPosition);
 
             _isAnimating = true;
-            UpdateStatus("Listening...", StatusKind.Listening);
+
+            UpdateStatus(
+                "Listening...",
+                StatusKind.Listening);
         }
 
         private bool StartAudioInput()
@@ -320,46 +269,36 @@ namespace tab_trainer
             }
         }
 
-       
 
-       
+
+
 
         private void AnimationTimer_Tick(
     object? sender,
     EventArgs e)
         {
-            double elapsedSeconds =
-     _noteTravelClock.Elapsed.TotalSeconds;
+            double notePosition =
+                _playbackController.Update();
 
-            double progress =
-                Math.Clamp(
-                    elapsedSeconds / NoteTravelDurationSeconds,
-                    0,
-                    1);
+            Highway.SetNotePosition(notePosition);
 
-            _notePosition =
-                _noteStartX -
-                ((_noteStartX - HighwayControl.PlayLineX) * progress);
-
-            Highway.SetNotePosition(_notePosition);
-
-            if (_notePosition <= HighwayControl.PlayLineX)
+            if (_playbackController.HasReachedPlayLine())
             {
                 Highway.MarkNoteReached();
 
                 if (Highway.ShowNextNote())
                 {
-                    _noteStartX = Highway.NoteSpawnX;
-                    _notePosition = _noteStartX;
+                    _playbackController.RestartNote(
+                        Highway.NoteSpawnX);
 
-                    _noteTravelClock.Restart();
-
-                    Highway.SetNotePosition(_notePosition);
+                    Highway.SetNotePosition(
+                        _playbackController.CurrentPosition);
                 }
                 else
                 {
                     _isAnimating = false;
-                    _noteTravelClock.Stop();
+
+                    _playbackController.Stop();
 
                     Highway.StopPlayback();
                     StopAudioInput();

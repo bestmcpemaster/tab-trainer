@@ -3,8 +3,6 @@ using Microsoft.Win32;
 using NAudio.Wave;
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -34,7 +32,7 @@ namespace tab_trainer
         private Song? _loadedSong;
         
         private readonly SongImportCoordinator _songImportCoordinator;
-        private readonly PlaybackController _playbackController = new();
+        private readonly PlaybackSession _playbackSession = new();
         private readonly ChordPresenter _chordPresenter;
         private bool _isAnimating;
         private void AudioInputService_InputLevelChanged(
@@ -201,7 +199,7 @@ namespace tab_trainer
     object sender,
     RoutedEventArgs e)
         {
-            if (_playbackController.IsRunning)
+            if (_playbackSession.IsRunning)
             {
                 return;
             }
@@ -223,7 +221,7 @@ namespace tab_trainer
                 return;
             }
 
-            _playbackController.Start(
+            _playbackSession.Start(
                 Highway.NoteSpawnX,
                 HighwayControl.PlayLineX);
 
@@ -231,7 +229,7 @@ namespace tab_trainer
             Highway.StartPlayback();
 
             Highway.SetNotePosition(
-                _playbackController.CurrentPosition);
+                _playbackSession.CurrentPosition);
 
             _isAnimating = true;
 
@@ -274,45 +272,50 @@ namespace tab_trainer
 
 
         private void AnimationTimer_Tick(
-    object? sender,
-    EventArgs e)
+     object? sender,
+     EventArgs e)
         {
-            double notePosition =
-                _playbackController.Update();
+            PlaybackUpdateResult playbackUpdate =
+                _playbackSession.Update();
 
-            Highway.SetNotePosition(notePosition);
+            Highway.SetNotePosition(
+                playbackUpdate.CurrentPosition);
 
-            if (_playbackController.HasReachedPlayLine())
+            if (!_playbackSession.NoteCompleted)
             {
-                Highway.MarkNoteReached();
-
-                if (Highway.ShowNextNote())
-                {
-                    _playbackController.RestartNote(
-                        Highway.NoteSpawnX);
-
-                    Highway.SetNotePosition(
-                        _playbackController.CurrentPosition);
-                }
-                else
-                {
-                    _isAnimating = false;
-
-                    _playbackController.Stop();
-
-                    Highway.StopPlayback();
-                    StopAudioInput();
-
-                    UpdateStatus(
-                        "Reached the end of the imported notes",
-                        StatusKind.Success);
-                }
+                return;
             }
+
+            Highway.MarkNoteReached();
+
+            if (Highway.ShowNextNote())
+            {
+                _playbackSession.RestartNote(
+                    Highway.NoteSpawnX);
+
+                Highway.SetNotePosition(
+                    _playbackSession.CurrentPosition);
+
+                return;
+            }
+
+            _isAnimating = false;
+
+            _playbackSession.Complete();
+
+            Highway.StopPlayback();
+            StopAudioInput();
+
+            UpdateStatus(
+                "Reached the end of the imported notes",
+                StatusKind.Success);
         }
 
-        private void OnRendering(object? sender, EventArgs e)
+        private void OnRendering(
+     object? sender,
+     EventArgs e)
         {
-            if (!_isAnimating)
+            if (_playbackSession.State != tab_trainer.Playback.PlaybackState.Playing)
             {
                 return;
             }
@@ -425,10 +428,13 @@ namespace tab_trainer
         }
 
         private void MainWindow_Closed(
-            object? sender,
-            EventArgs e)
+    object? sender,
+    EventArgs e)
         {
             _isAnimating = false;
+
+            _playbackSession.Stop();
+
             Highway.StopPlayback();
             StopAudioInput();
         }

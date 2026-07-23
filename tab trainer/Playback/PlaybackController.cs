@@ -36,11 +36,18 @@ namespace tab_trainer.Playback
             _travelClock.Restart();
         }
 
-        public double Update()
+        public PlaybackUpdateResult Update()
         {
             if (!IsRunning)
             {
-                return CurrentPosition;
+                return new PlaybackUpdateResult
+                {
+                    CurrentPosition = CurrentPosition,
+                    HasReachedPlayLine = false,
+                    IsRunning = false,
+                    NoteCompleted = false,
+                    PlaybackCompleted = false
+                };
             }
 
             double distance =
@@ -62,14 +69,20 @@ namespace tab_trainer.Playback
                 _startX -
                 (distance * progress);
 
-            return CurrentPosition;
+            bool noteCompleted =
+                CurrentPosition <= _playLineX;
+
+            return new PlaybackUpdateResult
+            {
+                CurrentPosition = CurrentPosition,
+                HasReachedPlayLine = noteCompleted,
+                IsRunning = true,
+                NoteCompleted = noteCompleted,
+                PlaybackCompleted = false
+            };
         }
 
-        public bool HasReachedPlayLine()
-        {
-            return IsRunning &&
-                   CurrentPosition <= _playLineX;
-        }
+
 
         public void Stop()
         {

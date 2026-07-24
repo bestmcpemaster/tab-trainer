@@ -6,6 +6,13 @@ namespace tab_trainer.Playback
     {
         private readonly Stopwatch _playbackClock = new();
 
+        public PlaybackSession()
+        {
+            Timeline = new PlaybackTimeline();
+        }
+
+        public PlaybackTimeline Timeline { get; }
+
         public PlaybackState State { get; private set; } =
             PlaybackState.Idle;
 
@@ -37,6 +44,7 @@ namespace tab_trainer.Playback
         {
             State = PlaybackState.Idle;
             _playbackClock.Reset();
+            Timeline.Reset();
         }
     }
 }

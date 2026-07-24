@@ -28,11 +28,8 @@ namespace tab_trainer.Playback
         public double CurrentNoteStartTimeSeconds =>
             _currentNoteStartTimeSeconds;
 
-        public bool AdvanceOnNextFrame
-        {
-            get => _advanceOnNextFrame;
-            set => _advanceOnNextFrame = value;
-        }
+        public bool ShouldAdvance =>
+    _advanceOnNextFrame;
 
         public void LoadSong(Song song)
         {
@@ -61,6 +58,11 @@ namespace tab_trainer.Playback
 
         public void Advance(double currentTimeSeconds)
         {
+            if (HasFinished)
+            {
+                return;
+            }
+
             _currentIndex++;
             _currentNoteStartTimeSeconds =
                 currentTimeSeconds;
@@ -77,5 +79,11 @@ namespace tab_trainer.Playback
                     currentTimeSeconds;
             }
         }
+
+        public void MarkCurrentNoteComplete()
+        {
+            _advanceOnNextFrame = true;
+        }
     }
+
 }

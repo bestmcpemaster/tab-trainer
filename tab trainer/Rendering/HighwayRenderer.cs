@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using tab_trainer.Models;
+using tab_trainer.Playback;
 
 namespace tab_trainer.Rendering
 {
@@ -18,18 +19,26 @@ namespace tab_trainer.Rendering
         private bool _advanceOnNextFrame;
 
         public HighwayRenderer(
-            double playLineX,
-            double pixelsPerSecond)
+    double playLineX,
+    double pixelsPerSecond)
         {
             PlayLineX = playLineX;
             PixelsPerSecond = pixelsPerSecond;
         }
-
+        public void SetPlaybackTimeline(
+    PlaybackTimeline playbackTimeline)
+        {
+            _playbackTimeline =
+                playbackTimeline ??
+                throw new ArgumentNullException(
+                    nameof(playbackTimeline));
+        }
         public double PlayLineX { get; }
 
         public double PixelsPerSecond { get; }
 
         public int NoteCount => _timeline.Count;
+        private PlaybackTimeline? _playbackTimeline;
 
         public void LoadSong(Song song)
         {

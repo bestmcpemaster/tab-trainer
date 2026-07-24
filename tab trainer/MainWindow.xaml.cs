@@ -75,6 +75,8 @@ namespace tab_trainer
         public MainWindow()
         {
             InitializeComponent();
+            Highway.SetPlaybackTimeline(
+    _playbackSession.Timeline);
             _chordPresenter = new ChordPresenter(
             ChordsMenu,
             ChordDiagram,

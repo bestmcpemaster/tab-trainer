@@ -14,31 +14,31 @@ namespace tab_trainer.Rendering
 
         private readonly List<SongNote> _timeline = new();
 
-        private int _currentIndex;
-        private double _currentNoteStartTimeSeconds;
-        private bool _advanceOnNextFrame;
+        private PlaybackTimeline? _playbackTimeline;
 
         public HighwayRenderer(
-    double playLineX,
-    double pixelsPerSecond)
+            double playLineX,
+            double pixelsPerSecond)
         {
             PlayLineX = playLineX;
             PixelsPerSecond = pixelsPerSecond;
         }
+
+        public double PlayLineX { get; }
+
+        public double PixelsPerSecond { get; }
+
+        public int NoteCount =>
+            _timeline.Count;
+
         public void SetPlaybackTimeline(
-    PlaybackTimeline playbackTimeline)
+            PlaybackTimeline playbackTimeline)
         {
             _playbackTimeline =
                 playbackTimeline ??
                 throw new ArgumentNullException(
                     nameof(playbackTimeline));
         }
-        public double PlayLineX { get; }
-
-        public double PixelsPerSecond { get; }
-
-        public int NoteCount => _timeline.Count;
-        private PlaybackTimeline? _playbackTimeline;
 
         public void LoadSong(Song song)
         {
@@ -46,68 +46,76 @@ namespace tab_trainer.Rendering
 
             _timeline.AddRange(
                 song.Tracks
-                    .SelectMany(track => track.Measures)
-                    .SelectMany(measure => measure.Beats)
-                    .SelectMany(beat => beat.Notes)
+                    .SelectMany(track =>
+                        track.Measures)
+                    .SelectMany(measure =>
+                        measure.Beats)
+                    .SelectMany(beat =>
+                        beat.Notes)
                     .Where(note =>
                         note.StringNumber >= 1 &&
                         note.StringNumber <= 6)
-                    .OrderBy(note => note.StartTimeSeconds)
-                    .ThenBy(note => note.StringNumber));
+                    .OrderBy(note =>
+                        note.StartTimeSeconds)
+                    .ThenBy(note =>
+                        note.StringNumber));
 
-            _currentIndex = 0;
-            _currentNoteStartTimeSeconds = double.NaN;
-            _advanceOnNextFrame = false;
+            PlaybackTimeline playbackTimeline =
+                GetPlaybackTimeline();
+
+            playbackTimeline.LoadSong(song);
         }
 
         public NoteVisual? GetCurrentNote(
             double currentTimeSeconds,
             double noteSpawnX)
         {
-            if (_advanceOnNextFrame)
-            {
-                _currentIndex++;
-                _currentNoteStartTimeSeconds =
-                    currentTimeSeconds;
+            PlaybackTimeline playbackTimeline =
+                GetPlaybackTimeline();
 
-                _advanceOnNextFrame = false;
+            if (playbackTimeline.ShouldAdvance)
+            {
+                playbackTimeline.Advance(
+                    currentTimeSeconds);
             }
 
-            if (_currentIndex >= _timeline.Count)
+            if (playbackTimeline.HasFinished)
             {
                 return null;
             }
 
-            if (double.IsNaN(
-                _currentNoteStartTimeSeconds))
-            {
-                _currentNoteStartTimeSeconds =
-                    currentTimeSeconds;
-            }
+            playbackTimeline.BeginCurrentNote(
+                currentTimeSeconds);
 
-            SongNote note =
-                _timeline[_currentIndex];
+            SongNote? note =
+                playbackTimeline.CurrentNote;
+
+            if (note is null)
+            {
+                return null;
+            }
 
             double elapsedSeconds =
                 currentTimeSeconds -
-                _currentNoteStartTimeSeconds;
+                playbackTimeline
+                    .CurrentNoteStartTimeSeconds;
 
             double x =
                 noteSpawnX -
-                (elapsedSeconds * PixelsPerSecond);
+                (elapsedSeconds *
+                 PixelsPerSecond);
 
-            bool isHit =
-                x <= PlayLineX;
-
-            if (isHit)
+            if (x <= PlayLineX)
             {
                 x = PlayLineX;
-                _advanceOnNextFrame = true;
+
+                playbackTimeline
+                    .MarkCurrentNoteComplete();
             }
 
             return CreateNoteVisual(
-    note,
-    x);
+                note,
+                x);
         }
 
         public IReadOnlyList<NoteVisual> GetVisibleNotes(
@@ -128,22 +136,20 @@ namespace tab_trainer.Rendering
 
             if (currentNote is not null)
             {
-                visibleNotes.Add(
-    CreateNoteVisual(
-        _timeline[_currentIndex],
-        currentNote.X));
+                visibleNotes.Add(currentNote);
             }
 
             return visibleNotes;
         }
 
         public NoteVisual CreateNoteVisual(
-     SongNote note,
-     double x)
+            SongNote note,
+            double x)
         {
             double y =
                 FirstStringTop +
-                ((note.StringNumber - 1) * StringSpacing);
+                ((note.StringNumber - 1) *
+                 StringSpacing);
 
             return new NoteVisual
             {
@@ -153,6 +159,14 @@ namespace tab_trainer.Rendering
                 Fret = note.Fret,
                 IsHit = x <= PlayLineX
             };
+        }
+
+        private PlaybackTimeline GetPlaybackTimeline()
+        {
+            return _playbackTimeline ??
+                throw new InvalidOperationException(
+                    "A PlaybackTimeline must be assigned " +
+                    "before loading or rendering a song.");
         }
     }
 }

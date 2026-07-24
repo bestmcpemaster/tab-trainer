@@ -127,6 +127,9 @@
                 Y2="380"
                 Stroke="White"
                 StrokeThickness="6"/>
+            <Canvas
+    x:Name="NotesCanvas"
+    Panel.ZIndex="50"/>
 
             <!-- Temporary prototype note -->
             <Grid

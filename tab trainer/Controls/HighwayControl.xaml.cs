@@ -1,6 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
 using tab_trainer.Models;
 using tab_trainer.Playback;
 using tab_trainer.Rendering;
@@ -12,41 +13,63 @@ namespace tab_trainer.Controls
         public const double PlayLineX = 150;
         public const double DefaultNoteStartX = 650;
 
-        private const double FirstStringTop = 27;
-        private const double StringSpacing = 60;
+        private const double NoteWidth = 46;
 
         // The note travels 187.5 pixels for every second.
         private const double PixelsPerSecond = 187.5;
 
-        
+        private const int MaximumVisibleNotes = 5;
 
         private PlaybackTimeline? _playbackTimeline;
         private readonly HighwayRenderer _renderer;
 
-       
+        private readonly List<HighwayNoteControl>
+            _noteControls = new();
 
         public HighwayControl()
         {
             InitializeComponent();
 
-
-
             _renderer =
-    new HighwayRenderer(
-        PlayLineX,
-        PixelsPerSecond);
+                new HighwayRenderer(
+                    PlayLineX,
+                    PixelsPerSecond);
+
+            // The original XAML prototype remains in the file
+            // temporarily, but it is no longer displayed.
+            NoteVisual.Visibility =
+                Visibility.Collapsed;
+
+            for (int i = 0;
+                 i < MaximumVisibleNotes;
+                 i++)
+            {
+                HighwayNoteControl noteControl =
+                    new HighwayNoteControl
+                    {
+                        Visibility =
+                            Visibility.Collapsed
+                    };
+
+                _noteControls.Add(
+                    noteControl);
+
+                NotesCanvas.Children.Add(
+                    noteControl);
+            }
         }
 
         public double NoteSpawnX =>
             Math.Max(
                 HighwayCanvas.ActualWidth -
-                NoteVisual.Width,
+                NoteWidth,
                 PlayLineX);
 
         public bool HasPlayableNotes =>
-    _playbackTimeline?.NoteCount > 0;
+            _playbackTimeline?.NoteCount > 0;
 
-        public void LoadSong(Song song)
+        public void LoadSong(
+            Song song)
         {
             PlaybackTimeline playbackTimeline =
                 _playbackTimeline ??
@@ -54,12 +77,12 @@ namespace tab_trainer.Controls
                     "A PlaybackTimeline must be assigned " +
                     "before loading a song.");
 
-            playbackTimeline.LoadSong(song);
+            playbackTimeline.LoadSong(
+                song);
         }
 
-        
         public void SetPlaybackTimeline(
-     PlaybackTimeline playbackTimeline)
+            PlaybackTimeline playbackTimeline)
         {
             _playbackTimeline =
                 playbackTimeline ??
@@ -68,7 +91,7 @@ namespace tab_trainer.Controls
         }
 
         public bool UpdatePlaybackFrame(
-    double playbackTimeSeconds)
+            double playbackTimeSeconds)
         {
             PlaybackTimeline playbackTimeline =
                 _playbackTimeline ??
@@ -94,92 +117,87 @@ namespace tab_trainer.Controls
 
             if (playbackTimeline.HasFinished)
             {
+                HideAllNoteControls();
+
                 return false;
             }
 
             playbackTimeline.BeginCurrentNote(
                 rendererTimeSeconds);
 
-            SongNote? note =
-                playbackTimeline.CurrentNote;
+            int displayedNoteCount = 0;
+            NoteVisual? currentNoteVisual = null;
 
-            if (note is null)
-            {
-                return false;
-            }
-
-            NoteVisual currentNote =
-                _renderer.CreateMovingNoteVisual(
-                    note,
+            IEnumerable<NoteVisual> noteVisuals =
+                _renderer.CreateMovingNoteVisuals(
+                    playbackTimeline
+                        .EnumerateVisibleNotes(
+                            MaximumVisibleNotes),
                     rendererTimeSeconds,
                     playbackTimeline
                         .CurrentNoteStartTimeSeconds,
                     NoteSpawnX);
 
-            DisplayNote(
-                currentNote.StringNumber,
-                currentNote.Fret,
-                currentNote.X);
+            foreach (NoteVisual noteVisual
+                     in noteVisuals)
+            {
+                if (displayedNoteCount >=
+                    _noteControls.Count)
+                {
+                    break;
+                }
 
-            if (currentNote.IsHit)
+                if (currentNoteVisual is null)
+                {
+                    currentNoteVisual =
+                        noteVisual;
+                }
+
+                _noteControls[
+                    displayedNoteCount]
+                    .Display(
+                        noteVisual);
+
+                displayedNoteCount++;
+            }
+
+            HideUnusedNoteControls(
+                displayedNoteCount);
+
+            if (currentNoteVisual is null)
+            {
+                return false;
+            }
+
+            if (currentNoteVisual.IsHit)
             {
                 playbackTimeline
                     .MarkCurrentNoteComplete();
-
-                MarkNoteReached();
             }
 
             return true;
         }
 
-       
-
-        public void DisplayNote(
-            int stringNumber,
-            int fret,
-            double horizontalPosition =
-                DefaultNoteStartX)
-        {
-            double noteTop =
-                FirstStringTop +
-                ((stringNumber - 1) *
-                 StringSpacing);
-
-            Canvas.SetLeft(
-                NoteVisual,
-                horizontalPosition);
-
-            Canvas.SetTop(
-                NoteVisual,
-                noteTop);
-
-            NoteTransform.X = 0;
-
-            FretNumberText.Text =
-                fret.ToString();
-
-            NoteMarker.Fill =
-                Brushes.DodgerBlue;
-        }
-
-        
-
-        public void MarkNoteReached()
-        {
-            NoteMarker.Fill =
-                Brushes.LimeGreen;
-        }
-
         public void ResetNote()
         {
-            Canvas.SetLeft(
-                NoteVisual,
-                NoteSpawnX);
+            HideAllNoteControls();
+        }
 
-            NoteTransform.X = 0;
+        private void HideUnusedNoteControls(
+            int displayedNoteCount)
+        {
+            for (int i = displayedNoteCount;
+                 i < _noteControls.Count;
+                 i++)
+            {
+                _noteControls[i].Hide();
+            }
+        }
 
-            NoteMarker.Fill =
-                Brushes.DodgerBlue;
+        private void HideAllNoteControls()
+        {
+            HideUnusedNoteControls(
+                0);
         }
     }
 }

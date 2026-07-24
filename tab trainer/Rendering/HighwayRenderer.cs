@@ -43,6 +43,33 @@ namespace tab_trainer.Rendering
                 note,
                 x);
         }
+        public IEnumerable<NoteVisual> CreateMovingNoteVisuals(
+    IEnumerable<SongNote> notes,
+    double currentPlaybackTimeSeconds,
+    double currentNoteStartTimeSeconds,
+    double noteSpawnX)
+        {
+            SongNote? currentNote = null;
+
+            foreach (SongNote note in notes)
+            {
+                currentNote ??= note;
+
+                double noteOffsetSeconds =
+                    note.StartTimeSeconds -
+                    currentNote.StartTimeSeconds;
+
+                double noteMovementStartTimeSeconds =
+                    currentNoteStartTimeSeconds +
+                    noteOffsetSeconds;
+
+                yield return CreateMovingNoteVisual(
+                    note,
+                    currentPlaybackTimeSeconds,
+                    noteMovementStartTimeSeconds,
+                    noteSpawnX);
+            }
+        }
 
         private NoteVisual CreateNoteVisual(
             SongNote note,

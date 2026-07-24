@@ -57,11 +57,7 @@ namespace tab_trainer.Controls
             playbackTimeline.LoadSong(song);
         }
 
-        public void ResetPlayback()
-        {
-            _playbackTimeline?.Reset();
-            ResetNote();
-        }
+        
         public void SetPlaybackTimeline(
      PlaybackTimeline playbackTimeline)
         {
@@ -136,10 +132,7 @@ namespace tab_trainer.Controls
             return true;
         }
 
-        // Temporary method retained while MainWindow
-        // still uses the original one-note-at-a-time
-        // animation.
-
+       
 
         public void DisplayNote(
             int stringNumber,
@@ -169,22 +162,7 @@ namespace tab_trainer.Controls
                 Brushes.DodgerBlue;
         }
 
-        public void SetNotePosition(
-            double horizontalPosition)
-        {
-            double basePosition =
-                Canvas.GetLeft(NoteVisual);
-
-            if (double.IsNaN(basePosition))
-            {
-                basePosition =
-                    DefaultNoteStartX;
-            }
-
-            NoteTransform.X =
-                horizontalPosition -
-                basePosition;
-        }
+        
 
         public void MarkNoteReached()
         {

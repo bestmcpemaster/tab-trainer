@@ -1,6 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Windows.Controls;
 using System.Windows.Media;
 using tab_trainer.Models;
@@ -20,13 +18,12 @@ namespace tab_trainer.Controls
         // The note travels 187.5 pixels for every second.
         private const double PixelsPerSecond = 187.5;
 
-        private readonly List<SongNote> _timeline = new();
+        
 
         private PlaybackTimeline? _playbackTimeline;
         private readonly HighwayRenderer _renderer;
 
-        private Song? _song;
-        private int _currentIndex;
+       
 
         public HighwayControl()
         {
@@ -51,40 +48,18 @@ namespace tab_trainer.Controls
 
         public void LoadSong(Song song)
         {
-            _song = song;
-
             PlaybackTimeline playbackTimeline =
-    _playbackTimeline ??
-    throw new InvalidOperationException(
-        "A PlaybackTimeline must be assigned " +
-        "before loading a song.");
+                _playbackTimeline ??
+                throw new InvalidOperationException(
+                    "A PlaybackTimeline must be assigned " +
+                    "before loading a song.");
 
             playbackTimeline.LoadSong(song);
-
-            _timeline.Clear();
-
-            _timeline.AddRange(
-                song.Tracks
-                    .SelectMany(track =>
-                        track.Measures)
-                    .SelectMany(measure =>
-                        measure.Beats)
-                    .SelectMany(beat =>
-                        beat.Notes)
-                    .Where(note =>
-                        note.StringNumber >= 1 &&
-                        note.StringNumber <= 6)
-                    .OrderBy(note =>
-                        note.StartTimeSeconds)
-                    .ThenBy(note =>
-                        note.StringNumber));
-
-            _currentIndex = 0;
         }
 
         public void ResetPlayback()
         {
-            _currentIndex = 0;
+            _playbackTimeline?.Reset();
             ResetNote();
         }
         public void SetPlaybackTimeline(
@@ -135,23 +110,7 @@ namespace tab_trainer.Controls
         // Temporary method retained while MainWindow
         // still uses the original one-note-at-a-time
         // animation.
-        public bool ShowNextNote()
-        {
-            if (_currentIndex >=
-                _timeline.Count)
-            {
-                return false;
-            }
-
-            SongNote note =
-                _timeline[_currentIndex++];
-
-            DisplayNote(
-                note.StringNumber,
-                note.Fret);
-
-            return true;
-        }
+        
 
         public void DisplayNote(
             int stringNumber,

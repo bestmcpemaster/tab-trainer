@@ -47,13 +47,19 @@ namespace tab_trainer.Controls
                 PlayLineX);
 
         public bool HasPlayableNotes =>
-            _renderer.NoteCount > 0;
+    _playbackTimeline?.NoteCount > 0;
 
         public void LoadSong(Song song)
         {
             _song = song;
 
-            _renderer.LoadSong(song);
+            PlaybackTimeline playbackTimeline =
+    _playbackTimeline ??
+    throw new InvalidOperationException(
+        "A PlaybackTimeline must be assigned " +
+        "before loading a song.");
+
+            playbackTimeline.LoadSong(song);
 
             _timeline.Clear();
 

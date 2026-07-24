@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using tab_trainer.Models;
 using tab_trainer.Playback;
 
@@ -12,7 +11,7 @@ namespace tab_trainer.Rendering
         private const double StringSpacing = 60;
         private const double NoteWidth = 46;
 
-        private readonly List<SongNote> _timeline = new();
+       
 
         private PlaybackTimeline? _playbackTimeline;
 
@@ -28,9 +27,7 @@ namespace tab_trainer.Rendering
 
         public double PixelsPerSecond { get; }
 
-        public int NoteCount =>
-            _timeline.Count;
-
+        
         public void SetPlaybackTimeline(
             PlaybackTimeline playbackTimeline)
         {
@@ -40,31 +37,7 @@ namespace tab_trainer.Rendering
                     nameof(playbackTimeline));
         }
 
-        public void LoadSong(Song song)
-        {
-            _timeline.Clear();
-
-            _timeline.AddRange(
-                song.Tracks
-                    .SelectMany(track =>
-                        track.Measures)
-                    .SelectMany(measure =>
-                        measure.Beats)
-                    .SelectMany(beat =>
-                        beat.Notes)
-                    .Where(note =>
-                        note.StringNumber >= 1 &&
-                        note.StringNumber <= 6)
-                    .OrderBy(note =>
-                        note.StartTimeSeconds)
-                    .ThenBy(note =>
-                        note.StringNumber));
-
-            PlaybackTimeline playbackTimeline =
-                GetPlaybackTimeline();
-
-            playbackTimeline.LoadSong(song);
-        }
+        
 
         public NoteVisual? GetCurrentNote(
             double currentTimeSeconds,

@@ -63,17 +63,23 @@ namespace tab_trainer.Controls
             ResetNote();
         }
         public void SetPlaybackTimeline(
-    PlaybackTimeline playbackTimeline)
+     PlaybackTimeline playbackTimeline)
         {
-            _playbackTimeline = playbackTimeline;
-
-            _renderer.SetPlaybackTimeline(
-                playbackTimeline);
+            _playbackTimeline =
+                playbackTimeline ??
+                throw new ArgumentNullException(
+                    nameof(playbackTimeline));
         }
 
         public bool UpdatePlaybackFrame(
-            double playbackTimeSeconds)
+    double playbackTimeSeconds)
         {
+            PlaybackTimeline playbackTimeline =
+                _playbackTimeline ??
+                throw new InvalidOperationException(
+                    "A PlaybackTimeline must be assigned " +
+                    "before rendering playback.");
+
             double leadInSeconds =
                 Math.Max(
                     NoteSpawnX - PlayLineX,
@@ -84,15 +90,35 @@ namespace tab_trainer.Controls
                 playbackTimeSeconds -
                 leadInSeconds;
 
-            NoteVisual? currentNote =
-                _renderer.GetCurrentNote(
-                    rendererTimeSeconds,
-                    NoteSpawnX);
+            if (playbackTimeline.ShouldAdvance)
+            {
+                playbackTimeline.Advance(
+                    rendererTimeSeconds);
+            }
 
-            if (currentNote is null)
+            if (playbackTimeline.HasFinished)
             {
                 return false;
             }
+
+            playbackTimeline.BeginCurrentNote(
+                rendererTimeSeconds);
+
+            SongNote? note =
+                playbackTimeline.CurrentNote;
+
+            if (note is null)
+            {
+                return false;
+            }
+
+            NoteVisual currentNote =
+                _renderer.CreateMovingNoteVisual(
+                    note,
+                    rendererTimeSeconds,
+                    playbackTimeline
+                        .CurrentNoteStartTimeSeconds,
+                    NoteSpawnX);
 
             DisplayNote(
                 currentNote.StringNumber,
@@ -101,6 +127,9 @@ namespace tab_trainer.Controls
 
             if (currentNote.IsHit)
             {
+                playbackTimeline
+                    .MarkCurrentNoteComplete();
+
                 MarkNoteReached();
             }
 
@@ -110,7 +139,7 @@ namespace tab_trainer.Controls
         // Temporary method retained while MainWindow
         // still uses the original one-note-at-a-time
         // animation.
-        
+
 
         public void DisplayNote(
             int stringNumber,

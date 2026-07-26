@@ -32,20 +32,20 @@
                 Panel.ZIndex="10">
 
                 <TextBlock
-                    x:Name="FretNumberText"
-                    MinWidth="18"
-                    Foreground="White"
-                    FontFamily="Bahnschrift"
-                    FontSize="22"
-                    FontWeight="Bold"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    TextAlignment="Center"
-                    TextWrapping="NoWrap"
-                    TextTrimming="None"
-                    SnapsToDevicePixels="True"
-                    TextOptions.TextFormattingMode="Display"
-                    TextOptions.TextRenderingMode="ClearType"/>
+    x:Name="FretNumberText"
+    MinWidth="22"
+    Foreground="White"
+    FontFamily="Bahnschrift SemiCondensed"
+    FontSize="22"
+    FontWeight="Bold"
+    HorizontalAlignment="Center"
+    VerticalAlignment="Center"
+    TextAlignment="Center"
+    TextWrapping="NoWrap"
+    TextTrimming="None"
+    SnapsToDevicePixels="True"
+    TextOptions.TextFormattingMode="Display"
+    TextOptions.TextRenderingMode="ClearType"/>
 
             </Viewbox>
 

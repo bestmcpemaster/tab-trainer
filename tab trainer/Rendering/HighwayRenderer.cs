@@ -11,8 +11,17 @@ namespace tab_trainer.Rendering
         private const double StringSpacing = 60;
 
         private const double NoteHeight = 42;
-        private const double MinimumNoteWidth = 30;
-        private const double MaximumNoteWidth = 132;
+
+        /*
+         * Even the shortest notes should be wider than they are tall.
+         * This keeps two-digit fret numbers readable while moving.
+         */
+        private const double MinimumNoteWidth = 48;
+
+        /*
+         * Longer notes can grow a little more before being clamped.
+         */
+        private const double MaximumNoteWidth = 140;
         private const double MinimumGap = 6;
 
         public HighwayRenderer(

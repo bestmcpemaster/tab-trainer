@@ -1,5 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using tab_trainer.Models;
 
@@ -10,8 +9,6 @@ namespace tab_trainer.Playback
         private readonly List<SongNote> _notes = new();
 
         private int _currentIndex;
-        private double _currentNoteStartTimeSeconds;
-        private bool _advanceOnNextFrame;
 
         public int NoteCount =>
             _notes.Count;
@@ -27,50 +24,6 @@ namespace tab_trainer.Playback
         public int CurrentIndex =>
             _currentIndex;
 
-        public double CurrentNoteStartTimeSeconds =>
-            _currentNoteStartTimeSeconds;
-
-        public bool ShouldAdvance =>
-            _advanceOnNextFrame;
-
-        public SongNote? GetNoteAt(
-            int index)
-        {
-            if (index < 0 ||
-                index >= _notes.Count)
-            {
-                return null;
-            }
-
-            return _notes[index];
-        }
-
-        public IEnumerable<SongNote>
-            EnumerateVisibleNotes(
-                int maximumVisibleNotes)
-        {
-            if (maximumVisibleNotes <= 0)
-            {
-                yield break;
-            }
-
-            for (int i = 0;
-                 i < maximumVisibleNotes;
-                 i++)
-            {
-                SongNote? note =
-                    GetNoteAt(
-                        CurrentIndex + i);
-
-                if (note == null)
-                {
-                    yield break;
-                }
-
-                yield return note;
-            }
-        }
-
         public void LoadSong(
             Song song)
         {
@@ -79,24 +32,19 @@ namespace tab_trainer.Playback
             _notes.AddRange(
                 song.Tracks
                     .SelectMany(
-                        track =>
-                            track.Measures)
+                        track => track.Measures)
                     .SelectMany(
-                        measure =>
-                            measure.Beats)
+                        measure => measure.Beats)
                     .SelectMany(
-                        beat =>
-                            beat.Notes)
+                        beat => beat.Notes)
                     .Where(
                         note =>
                             note.StringNumber >= 1 &&
                             note.StringNumber <= 6)
                     .OrderBy(
-                        note =>
-                            note.StartTimeSeconds)
+                        note => note.StartTimeSeconds)
                     .ThenBy(
-                        note =>
-                            note.StringNumber));
+                        note => note.StringNumber));
 
             Reset();
         }
@@ -104,77 +52,52 @@ namespace tab_trainer.Playback
         public void Reset()
         {
             _currentIndex = 0;
-
-            _currentNoteStartTimeSeconds =
-                double.NaN;
-
-            _advanceOnNextFrame = false;
         }
 
-        public void Advance(
-            double currentTimeSeconds)
+        public IEnumerable<SongNote> EnumerateVisibleNotes(
+            double playbackTimeSeconds,
+            double leadInSeconds)
         {
-            if (HasFinished)
+            for (int i = _currentIndex;
+                 i < _notes.Count;
+                 i++)
             {
-                return;
-            }
+                SongNote note = _notes[i];
 
-            SongNote currentNote =
-                _notes[_currentIndex];
+                double secondsUntilHit =
+                    note.StartTimeSeconds -
+                    playbackTimeSeconds;
 
-            int nextIndex =
-                _currentIndex + 1;
+                if (secondsUntilHit < 0)
+                {
+                    continue;
+                }
 
-            if (nextIndex >= _notes.Count)
-            {
-                _currentIndex =
-                    nextIndex;
-
-                _advanceOnNextFrame =
-                    false;
-
-                return;
-            }
-
-            SongNote nextNote =
-                _notes[nextIndex];
-
-            double noteTimeDifferenceSeconds =
-                nextNote.StartTimeSeconds -
-                currentNote.StartTimeSeconds;
-
-            if (double.IsNaN(
-                _currentNoteStartTimeSeconds))
-            {
-                _currentNoteStartTimeSeconds =
-                    currentTimeSeconds;
-            }
-
-            _currentNoteStartTimeSeconds +=
-                noteTimeDifferenceSeconds;
-
-            _currentIndex =
-                nextIndex;
-
-            _advanceOnNextFrame =
-                false;
-        }
-
-        public void BeginCurrentNote(
-            double currentTimeSeconds)
-        {
-            if (double.IsNaN(
-                _currentNoteStartTimeSeconds))
-            {
-                _currentNoteStartTimeSeconds =
-                    currentTimeSeconds;
+                if (secondsUntilHit > leadInSeconds)
+                {
+                    yield break;
+                }
+                
+                yield return note;
             }
         }
 
-        public void MarkCurrentNoteComplete()
+        public void UpdateCurrentNote(
+            double playbackTimeSeconds)
         {
-            _advanceOnNextFrame =
-                true;
+            while (!HasFinished)
+            {
+                SongNote note =
+                    _notes[_currentIndex];
+
+                if (note.StartTimeSeconds >
+                    playbackTimeSeconds)
+                {
+                    break;
+                }
+
+                _currentIndex++;
+            }
         }
     }
 }

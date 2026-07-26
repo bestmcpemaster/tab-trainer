@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using tab_trainer.Models;
@@ -13,14 +14,11 @@ namespace tab_trainer.Controls
         public const double PlayLineX = 150;
         public const double DefaultNoteStartX = 650;
 
-        private const double NoteWidth = 46;
-
-        // The note travels 187.5 pixels for every second.
-        private const double PixelsPerSecond = 187.5;
-
-        private const int MaximumVisibleNotes = 5;
+        private const double NoteWidth = 36;
+        private const double PixelsPerSecond = 375;
 
         private PlaybackTimeline? _playbackTimeline;
+
         private readonly HighwayRenderer _renderer;
 
         private readonly List<HighwayNoteControl>
@@ -35,28 +33,8 @@ namespace tab_trainer.Controls
                     PlayLineX,
                     PixelsPerSecond);
 
-            // The original XAML prototype remains in the file
-            // temporarily, but it is no longer displayed.
             NoteVisual.Visibility =
                 Visibility.Collapsed;
-
-            for (int i = 0;
-                 i < MaximumVisibleNotes;
-                 i++)
-            {
-                HighwayNoteControl noteControl =
-                    new HighwayNoteControl
-                    {
-                        Visibility =
-                            Visibility.Collapsed
-                    };
-
-                _noteControls.Add(
-                    noteControl);
-
-                NotesCanvas.Children.Add(
-                    noteControl);
-            }
         }
 
         public double NoteSpawnX =>
@@ -79,6 +57,8 @@ namespace tab_trainer.Controls
 
             playbackTimeline.LoadSong(
                 song);
+
+            HideAllNoteControls();
         }
 
         public void SetPlaybackTimeline(
@@ -105,15 +85,40 @@ namespace tab_trainer.Controls
                     0) /
                 PixelsPerSecond;
 
-            double rendererTimeSeconds =
+            /*
+             * Song time begins before zero for rendering purposes.
+             * This gives notes time to travel from the right edge
+             * instead of appearing immediately when Start is pressed.
+             */
+            double visualPlaybackTimeSeconds =
                 playbackTimeSeconds -
                 leadInSeconds;
 
-            if (playbackTimeline.ShouldAdvance)
+            playbackTimeline.UpdateCurrentNote(
+                visualPlaybackTimeSeconds);
+
+            List<NoteVisual> noteVisuals =
+                _renderer.CreateMovingNoteVisuals(
+                    playbackTimeline
+                        .EnumerateVisibleNotes(
+                            visualPlaybackTimeSeconds,
+                            leadInSeconds),
+                    visualPlaybackTimeSeconds)
+                .ToList();
+
+            EnsureNoteControlCapacity(
+                noteVisuals.Count);
+
+            for (int i = 0;
+                 i < noteVisuals.Count;
+                 i++)
             {
-                playbackTimeline.Advance(
-                    rendererTimeSeconds);
+                _noteControls[i].Display(
+                    noteVisuals[i]);
             }
+
+            HideUnusedNoteControls(
+                noteVisuals.Count);
 
             if (playbackTimeline.HasFinished)
             {
@@ -122,65 +127,33 @@ namespace tab_trainer.Controls
                 return false;
             }
 
-            playbackTimeline.BeginCurrentNote(
-                rendererTimeSeconds);
-
-            int displayedNoteCount = 0;
-            NoteVisual? currentNoteVisual = null;
-
-            IEnumerable<NoteVisual> noteVisuals =
-                _renderer.CreateMovingNoteVisuals(
-                    playbackTimeline
-                        .EnumerateVisibleNotes(
-                            MaximumVisibleNotes),
-                    rendererTimeSeconds,
-                    playbackTimeline
-                        .CurrentNoteStartTimeSeconds,
-                    NoteSpawnX);
-
-            foreach (NoteVisual noteVisual
-                     in noteVisuals)
-            {
-                if (displayedNoteCount >=
-                    _noteControls.Count)
-                {
-                    break;
-                }
-
-                if (currentNoteVisual is null)
-                {
-                    currentNoteVisual =
-                        noteVisual;
-                }
-
-                _noteControls[
-                    displayedNoteCount]
-                    .Display(
-                        noteVisual);
-
-                displayedNoteCount++;
-            }
-
-            HideUnusedNoteControls(
-                displayedNoteCount);
-
-            if (currentNoteVisual is null)
-            {
-                return false;
-            }
-
-            if (currentNoteVisual.IsHit)
-            {
-                playbackTimeline
-                    .MarkCurrentNoteComplete();
-            }
-
             return true;
         }
 
         public void ResetNote()
         {
             HideAllNoteControls();
+        }
+
+        private void EnsureNoteControlCapacity(
+            int requiredCount)
+        {
+            while (_noteControls.Count <
+                   requiredCount)
+            {
+                HighwayNoteControl noteControl =
+                    new HighwayNoteControl
+                    {
+                        Visibility =
+                            Visibility.Collapsed
+                    };
+
+                _noteControls.Add(
+                    noteControl);
+
+                NotesCanvas.Children.Add(
+                    noteControl);
+            }
         }
 
         private void HideUnusedNoteControls(

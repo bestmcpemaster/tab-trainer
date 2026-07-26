@@ -1,10 +1,11 @@
-﻿using tab_trainer.Models;
+﻿using System.Collections.Generic;
+using tab_trainer.Models;
 
 namespace tab_trainer.Rendering
 {
     public sealed class HighwayRenderer
     {
-        private const double FirstStringTop = 27;
+        private const double FirstStringCenter = 50;
         private const double StringSpacing = 60;
 
         public HighwayRenderer(
@@ -19,55 +20,23 @@ namespace tab_trainer.Rendering
 
         public double PixelsPerSecond { get; }
 
-        public NoteVisual CreateMovingNoteVisual(
-            SongNote note,
-            double currentTimeSeconds,
-            double noteStartTimeSeconds,
-            double noteSpawnX)
-        {
-            double elapsedSeconds =
-                currentTimeSeconds -
-                noteStartTimeSeconds;
-
-            double x =
-                noteSpawnX -
-                (elapsedSeconds *
-                 PixelsPerSecond);
-
-            if (x <= PlayLineX)
-            {
-                x = PlayLineX;
-            }
-
-            return CreateNoteVisual(
-                note,
-                x);
-        }
         public IEnumerable<NoteVisual> CreateMovingNoteVisuals(
-    IEnumerable<SongNote> notes,
-    double currentPlaybackTimeSeconds,
-    double currentNoteStartTimeSeconds,
-    double noteSpawnX)
+            IEnumerable<SongNote> notes,
+            double currentPlaybackTimeSeconds)
         {
-            SongNote? currentNote = null;
-
             foreach (SongNote note in notes)
             {
-                currentNote ??= note;
-
-                double noteOffsetSeconds =
+                double secondsUntilHit =
                     note.StartTimeSeconds -
-                    currentNote.StartTimeSeconds;
+                    currentPlaybackTimeSeconds;
 
-                double noteMovementStartTimeSeconds =
-                    currentNoteStartTimeSeconds +
-                    noteOffsetSeconds;
+                double x =
+                    PlayLineX +
+                    (secondsUntilHit * PixelsPerSecond);
 
-                yield return CreateMovingNoteVisual(
+                yield return CreateNoteVisual(
                     note,
-                    currentPlaybackTimeSeconds,
-                    noteMovementStartTimeSeconds,
-                    noteSpawnX);
+                    x);
             }
         }
 
@@ -76,9 +45,38 @@ namespace tab_trainer.Rendering
             double x)
         {
             double y =
-                FirstStringTop +
-                ((note.StringNumber - 1) *
-                 StringSpacing);
+                FirstStringCenter +
+                ((note.StringNumber - 1) * StringSpacing);
+
+            NoteShape shape;
+            double width;
+            double height = 36;
+            double cornerRadius;
+
+            if (note.DurationSeconds >= 3.0)
+            {
+                shape = NoteShape.LongRectangle;
+                width = 120;
+                cornerRadius = 18;
+            }
+            else if (note.DurationSeconds >= 1.5)
+            {
+                shape = NoteShape.MediumRectangle;
+                width = 80;
+                cornerRadius = 18;
+            }
+            else if (note.DurationSeconds >= 0.75)
+            {
+                shape = NoteShape.RoundedSquare;
+                width = 42;
+                cornerRadius = 12;
+            }
+            else
+            {
+                shape = NoteShape.Circle;
+                width = 36;
+                cornerRadius = 18;
+            }
 
             return new NoteVisual
             {
@@ -86,7 +84,12 @@ namespace tab_trainer.Rendering
                 Y = y,
                 StringNumber = note.StringNumber,
                 Fret = note.Fret,
-                IsHit = x <= PlayLineX
+                IsHit = x <= PlayLineX,
+
+                Shape = shape,
+                Width = width,
+                Height = height,
+                CornerRadius = cornerRadius
             };
         }
     }

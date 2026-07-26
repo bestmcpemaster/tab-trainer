@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using tab_trainer.Rendering;
@@ -18,18 +19,39 @@ namespace tab_trainer.Controls
             FretNumberText.Text =
                 noteVisual.Fret.ToString();
 
-            NoteMarker.Fill =
+            NoteMarker.Background =
                 noteVisual.IsHit
                     ? Brushes.LimeGreen
                     : Brushes.DodgerBlue;
 
+            NoteMarker.Width =
+                noteVisual.Width;
+
+            NoteMarker.Height =
+                noteVisual.Height;
+
+            NoteMarker.CornerRadius =
+                new CornerRadius(
+                    noteVisual.CornerRadius);
+
+            Opacity =
+                noteVisual.Opacity;
+
+            double controlLeft =
+                noteVisual.X -
+                (ActualWidth / 2.0);
+
+            double controlTop =
+                noteVisual.Y -
+                (ActualHeight / 2.0);
+
             Canvas.SetLeft(
                 this,
-                noteVisual.X);
+                Math.Round(controlLeft));
 
             Canvas.SetTop(
                 this,
-                noteVisual.Y);
+                Math.Round(controlTop));
 
             Visibility =
                 Visibility.Visible;

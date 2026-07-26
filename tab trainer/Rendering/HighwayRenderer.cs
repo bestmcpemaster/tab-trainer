@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using tab_trainer.Models;
 
 namespace tab_trainer.Rendering
@@ -7,6 +9,11 @@ namespace tab_trainer.Rendering
     {
         private const double FirstStringCenter = 50;
         private const double StringSpacing = 60;
+
+        private const double NoteHeight = 42;
+        private const double MinimumNoteWidth = 30;
+        private const double MaximumNoteWidth = 132;
+        private const double MinimumGap = 6;
 
         public HighwayRenderer(
             double playLineX,
@@ -24,8 +31,18 @@ namespace tab_trainer.Rendering
             IEnumerable<SongNote> notes,
             double currentPlaybackTimeSeconds)
         {
-            foreach (SongNote note in notes)
+            List<SongNote> visibleNotes =
+                notes
+                    .OrderBy(note => note.StartTimeSeconds)
+                    .ToList();
+
+            for (int index = 0;
+                 index < visibleNotes.Count;
+                 index++)
             {
+                SongNote note =
+                    visibleNotes[index];
+
                 double secondsUntilHit =
                     note.StartTimeSeconds -
                     currentPlaybackTimeSeconds;
@@ -34,62 +51,134 @@ namespace tab_trainer.Rendering
                     PlayLineX +
                     (secondsUntilHit * PixelsPerSecond);
 
+                double preferredWidth =
+                    GetPreferredWidth(note);
+
+                double availableWidth =
+                    GetAvailableWidth(
+                        visibleNotes,
+                        index);
+
+                double width =
+                    Math.Clamp(
+                        Math.Min(
+                            preferredWidth,
+                            availableWidth),
+                        MinimumNoteWidth,
+                        MaximumNoteWidth);
+
                 yield return CreateNoteVisual(
                     note,
-                    x);
+                    x,
+                    width);
             }
+        }
+
+        private double GetAvailableWidth(
+            IReadOnlyList<SongNote> notes,
+            int currentIndex)
+        {
+            SongNote currentNote =
+                notes[currentIndex];
+
+            double availableWidth =
+                MaximumNoteWidth;
+
+            for (int index = currentIndex - 1;
+                 index >= 0;
+                 index--)
+            {
+                SongNote previousNote =
+                    notes[index];
+
+                if (previousNote.StringNumber !=
+                    currentNote.StringNumber)
+                {
+                    continue;
+                }
+
+                double distance =
+                    (currentNote.StartTimeSeconds -
+                     previousNote.StartTimeSeconds) *
+                    PixelsPerSecond;
+
+                availableWidth =
+                    Math.Min(
+                        availableWidth,
+                        distance - MinimumGap);
+
+                break;
+            }
+
+            for (int index = currentIndex + 1;
+                 index < notes.Count;
+                 index++)
+            {
+                SongNote nextNote =
+                    notes[index];
+
+                if (nextNote.StringNumber !=
+                    currentNote.StringNumber)
+                {
+                    continue;
+                }
+
+                double distance =
+                    (nextNote.StartTimeSeconds -
+                     currentNote.StartTimeSeconds) *
+                    PixelsPerSecond;
+
+                availableWidth =
+                    Math.Min(
+                        availableWidth,
+                        distance - MinimumGap);
+
+                break;
+            }
+
+            return Math.Max(
+                availableWidth,
+                MinimumNoteWidth);
+        }
+
+        private double GetPreferredWidth(
+            SongNote note)
+        {
+            double durationWidth =
+                note.DurationSeconds *
+                PixelsPerSecond;
+
+            /*
+             * Every note is a wide capsule, like the reference images.
+             * Short notes still receive enough horizontal room for
+             * two-digit fret numbers.
+             */
+            return Math.Clamp(
+                durationWidth,
+                48,
+                MaximumNoteWidth);
         }
 
         private NoteVisual CreateNoteVisual(
             SongNote note,
-            double x)
+            double x,
+            double width)
         {
             double y =
                 FirstStringCenter +
-                ((note.StringNumber - 1) * StringSpacing);
-
-            NoteShape shape;
-            double width;
-            double height = 36;
-            double cornerRadius;
-
-            if (note.DurationSeconds >= 3.0)
-            {
-                shape = NoteShape.LongRectangle;
-                width = 120;
-                cornerRadius = 18;
-            }
-            else if (note.DurationSeconds >= 1.5)
-            {
-                shape = NoteShape.MediumRectangle;
-                width = 80;
-                cornerRadius = 18;
-            }
-            else if (note.DurationSeconds >= 0.75)
-            {
-                shape = NoteShape.RoundedSquare;
-                width = 42;
-                cornerRadius = 12;
-            }
-            else
-            {
-                shape = NoteShape.Circle;
-                width = 36;
-                cornerRadius = 18;
-            }
+                ((note.StringNumber - 1) *
+                 StringSpacing);
 
             return new NoteVisual
             {
                 X = x,
                 Y = y,
+                Width = width,
+                Height = NoteHeight,
+                CornerRadius = 12,
                 StringNumber = note.StringNumber,
                 Fret = note.Fret,
-                IsHit = x <= PlayLineX,
-
-                Shape = shape,
-                Width = width,
-                Height = height,
-                CornerRadius = cornerRadius
+                IsHit = x <= PlayLineX
             };
         }
     }

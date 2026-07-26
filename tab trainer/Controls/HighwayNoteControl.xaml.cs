@@ -16,42 +16,46 @@ namespace tab_trainer.Controls
         public void Display(
             NoteVisual noteVisual)
         {
-            FretNumberText.Text =
-                noteVisual.Fret.ToString();
-
-            NoteMarker.Background =
-                noteVisual.IsHit
-                    ? Brushes.LimeGreen
-                    : Brushes.DodgerBlue;
-
-            NoteMarker.Width =
+            Width =
                 noteVisual.Width;
 
-            NoteMarker.Height =
+            Height =
                 noteVisual.Height;
+
+            FretNumberText.Text =
+                noteVisual.Fret.ToString();
 
             NoteMarker.CornerRadius =
                 new CornerRadius(
                     noteVisual.CornerRadius);
 
+            NoteMarker.Background =
+                noteVisual.IsHit
+                    ? Brushes.LimeGreen
+                    : Brushes.DeepSkyBlue;
+
             Opacity =
                 noteVisual.Opacity;
 
-            double controlLeft =
+            /*
+             * NoteVisual.X and NoteVisual.Y represent the center
+             * of the note, so subtract half the rendered size.
+             */
+            double left =
                 noteVisual.X -
-                (ActualWidth / 2.0);
+                (noteVisual.Width / 2.0);
 
-            double controlTop =
+            double top =
                 noteVisual.Y -
-                (ActualHeight / 2.0);
+                (noteVisual.Height / 2.0);
 
             Canvas.SetLeft(
                 this,
-                Math.Round(controlLeft));
+                Math.Round(left));
 
             Canvas.SetTop(
                 this,
-                Math.Round(controlTop));
+                Math.Round(top));
 
             Visibility =
                 Visibility.Visible;

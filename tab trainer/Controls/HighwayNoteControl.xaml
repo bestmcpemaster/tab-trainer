@@ -2,35 +2,55 @@
     x:Class="tab_trainer.Controls.HighwayNoteControl"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Width="140"
-    Height="40"
     UseLayoutRounding="True"
     SnapsToDevicePixels="True">
 
-    <Grid>
+    <Border
+        x:Name="NoteMarker"
+        Background="#159FE6"
+        BorderBrush="#F5FFFFFF"
+        BorderThickness="2"
+        CornerRadius="12"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
 
-        <Border
-            x:Name="NoteMarker"
-            Width="36"
-            Height="36"
-            Background="#3FA9F5"
-            BorderBrush="White"
-            BorderThickness="2"
-            CornerRadius="18"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"/>
+        <Grid ClipToBounds="False">
 
-        <TextBlock
-            x:Name="FretNumberText"
-            Foreground="White"
-            FontSize="16"
-            FontWeight="Bold"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            TextAlignment="Center"
-            TextOptions.TextFormattingMode="Display"
-            TextOptions.TextRenderingMode="ClearType"/>
+            <Border
+                Height="4"
+                Margin="7,4,7,0"
+                VerticalAlignment="Top"
+                Background="#38FFFFFF"
+                CornerRadius="2"
+                IsHitTestVisible="False"/>
 
-    </Grid>
+            <Viewbox
+                Margin="7,5,7,3"
+                Stretch="Uniform"
+                StretchDirection="DownOnly"
+                ClipToBounds="False"
+                Panel.ZIndex="10">
+
+                <TextBlock
+                    x:Name="FretNumberText"
+                    MinWidth="18"
+                    Foreground="White"
+                    FontFamily="Bahnschrift"
+                    FontSize="22"
+                    FontWeight="Bold"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    TextAlignment="Center"
+                    TextWrapping="NoWrap"
+                    TextTrimming="None"
+                    SnapsToDevicePixels="True"
+                    TextOptions.TextFormattingMode="Display"
+                    TextOptions.TextRenderingMode="ClearType"/>
+
+            </Viewbox>
+
+        </Grid>
+
+    </Border>
 
 </UserControl>

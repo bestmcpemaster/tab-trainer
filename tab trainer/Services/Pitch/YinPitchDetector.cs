@@ -31,9 +31,9 @@ namespace tab_trainer.Services.Pitch
 
         public double MaximumFrequency { get; set; } = 1000.0;
 
-        public double DetectPitch(
-            float[] samples,
-            int sampleRate)
+        public PitchDetectionResult DetectPitch(
+     float[] samples,
+     int sampleRate)
         {
             if (samples is null)
                 throw new ArgumentNullException(nameof(samples));
@@ -42,7 +42,7 @@ namespace tab_trainer.Services.Pitch
                 throw new ArgumentOutOfRangeException(nameof(sampleRate));
 
             if (samples.Length < BufferSize)
-                return 0.0;
+                return PitchDetectionResult.NoPitch;
 
             CalculateDifference(samples);
 
@@ -51,12 +51,13 @@ namespace tab_trainer.Services.Pitch
             int tau = FindTau(sampleRate);
 
             if (tau < 0)
-                return 0.0;
+                return PitchDetectionResult.NoPitch;
+
 
             double refinedTau = RefineTau(tau);
 
             if (refinedTau <= 0.0)
-                return 0.0;
+                return PitchDetectionResult.NoPitch;
 
             double frequency =
                 sampleRate / refinedTau;
@@ -64,10 +65,22 @@ namespace tab_trainer.Services.Pitch
             if (frequency < MinimumFrequency ||
                 frequency > MaximumFrequency)
             {
-                return 0.0;
+                return PitchDetectionResult.NoPitch;
             }
 
-            return frequency;
+            double confidence =
+    1.0 - _cumulativeMean[tau];
+
+            confidence = Math.Clamp(
+                confidence,
+                0.0,
+                1.0);
+
+            return new PitchDetectionResult(
+                true,
+                frequency,
+                confidence,
+                refinedTau);
         }
 
         /// <summary>

@@ -19,6 +19,8 @@ namespace tab_trainer.Services
 
         public event EventHandler<double>? InputLevelChanged;
 
+        public event EventHandler<float[]>? SamplesAvailable;
+
         public event EventHandler<Exception>?
             RecordingStoppedUnexpectedly;
 
@@ -133,19 +135,34 @@ namespace tab_trainer.Services
             object? sender,
             WaveInEventArgs e)
         {
+            int sampleCount =
+                e.BytesRecorded / 2;
+
+            float[] samples =
+                new float[sampleCount];
+
             double maximumSample = 0;
 
-            for (int index = 0;
-                 index < e.BytesRecorded;
-                 index += 2)
+            for (int sampleIndex = 0;
+                 sampleIndex < sampleCount;
+                 sampleIndex++)
             {
+                int byteIndex =
+                    sampleIndex * 2;
+
                 short sample =
                     BitConverter.ToInt16(
                         e.Buffer,
-                        index);
+                        byteIndex);
+
+                float normalizedSample =
+                    sample / 32768.0f;
+
+                samples[sampleIndex] =
+                    normalizedSample;
 
                 double sampleLevel =
-                    Math.Abs(sample / 32768.0);
+                    Math.Abs(normalizedSample);
 
                 if (sampleLevel > maximumSample)
                 {
@@ -169,6 +186,10 @@ namespace tab_trainer.Services
             InputLevelChanged?.Invoke(
                 this,
                 displayedLevel);
+
+            SamplesAvailable?.Invoke(
+                this,
+                samples);
         }
 
         private void WaveIn_RecordingStopped(

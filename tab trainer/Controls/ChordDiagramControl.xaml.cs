@@ -60,13 +60,17 @@ namespace tab_trainer.Controls
 
         private void UpdateChordDisplay()
         {
-            if (ChordNameText is null || DiagramCanvas is null)
+            if (DiagramCanvas is null)
             {
                 return;
             }
 
-            ChordNameText.Text = Chord?.Name ?? "-";
             DiagramCanvas.Children.Clear();
+
+            if (Chord is null)
+            {
+                return;
+            }
 
             double canvasWidth = DiagramCanvas.ActualWidth;
             double canvasHeight = DiagramCanvas.ActualHeight;
@@ -76,16 +80,31 @@ namespace tab_trainer.Controls
                 return;
             }
 
-            double left = Math.Max(22, canvasWidth * 0.13);
-            double right = Math.Max(22, canvasWidth * 0.13);
-            double top = Math.Max(30, canvasHeight * 0.18);
-            double bottom = Math.Max(12, canvasHeight * 0.08);
+            /*
+             * Every measurement is proportional to the available canvas.
+             * There are no large fixed minimum sizes, so the diagram can
+             * shrink cleanly inside the compact highway HUD.
+             */
+            double left = Math.Max(8, canvasWidth * 0.12);
+            double right = Math.Max(8, canvasWidth * 0.12);
+            double top = Math.Max(18, canvasHeight * 0.18);
+            double bottom = Math.Max(5, canvasHeight * 0.05);
 
-            double gridWidth = Math.Max(100, canvasWidth - left - right);
-            double gridHeight = Math.Max(110, canvasHeight - top - bottom);
+            double gridWidth =
+                Math.Max(
+                    1,
+                    canvasWidth - left - right);
 
-            double stringSpacing = gridWidth / (StringCount - 1);
-            double fretSpacing = gridHeight / VisibleFretCount;
+            double gridHeight =
+                Math.Max(
+                    1,
+                    canvasHeight - top - bottom);
+
+            double stringSpacing =
+                gridWidth / (StringCount - 1);
+
+            double fretSpacing =
+                gridHeight / VisibleFretCount;
 
             DrawFretGrid(
                 left,
@@ -95,12 +114,6 @@ namespace tab_trainer.Controls
                 stringSpacing,
                 fretSpacing);
 
-            if (Chord is null)
-            {
-                DrawEmptyState(canvasWidth, canvasHeight);
-                return;
-            }
-
             int[] frets = NormalizeArray(Chord.Frets);
             int[] fingers = NormalizeArray(Chord.Fingers);
 
@@ -108,7 +121,8 @@ namespace tab_trainer.Controls
                 frets,
                 left,
                 top,
-                stringSpacing);
+                stringSpacing,
+                canvasHeight);
 
             DrawBarres(
                 frets,
@@ -152,11 +166,24 @@ namespace tab_trainer.Controls
             double stringSpacing,
             double fretSpacing)
         {
+            double normalLineThickness =
+                Math.Clamp(
+                    Math.Min(gridWidth, gridHeight) * 0.012,
+                    1,
+                    1.7);
+
+            double nutThickness =
+                Math.Clamp(
+                    fretSpacing * 0.16,
+                    2.5,
+                    5);
+
             for (int stringIndex = 0;
                  stringIndex < StringCount;
                  stringIndex++)
             {
-                double x = left + (stringIndex * stringSpacing);
+                double x =
+                    left + (stringIndex * stringSpacing);
 
                 Line stringLine = new()
                 {
@@ -165,7 +192,7 @@ namespace tab_trainer.Controls
                     X2 = x,
                     Y2 = top + gridHeight,
                     Stroke = Brushes.White,
-                    StrokeThickness = 1.7,
+                    StrokeThickness = normalLineThickness,
                     SnapsToDevicePixels = true
                 };
 
@@ -176,7 +203,8 @@ namespace tab_trainer.Controls
                  fretIndex <= VisibleFretCount;
                  fretIndex++)
             {
-                double y = top + (fretIndex * fretSpacing);
+                double y =
+                    top + (fretIndex * fretSpacing);
 
                 Line fretLine = new()
                 {
@@ -185,7 +213,10 @@ namespace tab_trainer.Controls
                     X2 = left + gridWidth,
                     Y2 = y,
                     Stroke = Brushes.White,
-                    StrokeThickness = fretIndex == 0 ? 6 : 1.7,
+                    StrokeThickness =
+                        fretIndex == 0
+                            ? nutThickness
+                            : normalLineThickness,
                     SnapsToDevicePixels = true
                 };
 
@@ -197,9 +228,19 @@ namespace tab_trainer.Controls
             IReadOnlyList<int> frets,
             double left,
             double top,
-            double stringSpacing)
+            double stringSpacing,
+            double canvasHeight)
         {
-            double indicatorY = Math.Max(1, top - 27);
+            double fontSize =
+                Math.Clamp(
+                    canvasHeight * 0.13,
+                    10,
+                    18);
+
+            double indicatorY =
+                Math.Max(
+                    0,
+                    top - (fontSize * 1.25));
 
             for (int stringIndex = 0;
                  stringIndex < StringCount;
@@ -212,13 +253,14 @@ namespace tab_trainer.Controls
                     continue;
                 }
 
-                string symbol = fret < 0 ? "×" : "○";
+                string symbol =
+                    fret < 0 ? "×" : "○";
 
                 TextBlock indicator = new()
                 {
                     Text = symbol,
                     Foreground = Brushes.White,
-                    FontSize = 22,
+                    FontSize = fontSize,
                     FontWeight = FontWeights.SemiBold,
                     TextAlignment = TextAlignment.Center
                 };
@@ -251,10 +293,11 @@ namespace tab_trainer.Controls
             double dotSize =
                 Math.Clamp(
                     Math.Min(stringSpacing, fretSpacing) * 0.62,
-                    18,
-                    32);
+                    9,
+                    26);
 
-            HashSet<int> barreStrings = GetBarreStrings(frets, fingers);
+            HashSet<int> barreStrings =
+                GetBarreStrings(frets, fingers);
 
             for (int stringIndex = 0;
                  stringIndex < StringCount;
@@ -262,7 +305,8 @@ namespace tab_trainer.Controls
             {
                 int fret = frets[stringIndex];
 
-                if (fret <= 0 || fret > VisibleFretCount)
+                if (fret <= 0 ||
+                    fret > VisibleFretCount)
                 {
                     continue;
                 }
@@ -285,11 +329,17 @@ namespace tab_trainer.Controls
                     Fill = new SolidColorBrush(
                         Color.FromRgb(63, 169, 245)),
                     Stroke = Brushes.White,
-                    StrokeThickness = 1.5
+                    StrokeThickness =
+                        Math.Clamp(dotSize * 0.08, 1, 1.5)
                 };
 
-                Canvas.SetLeft(dot, centerX - (dotSize / 2));
-                Canvas.SetTop(dot, centerY - (dotSize / 2));
+                Canvas.SetLeft(
+                    dot,
+                    centerX - (dotSize / 2));
+
+                Canvas.SetTop(
+                    dot,
+                    centerY - (dotSize / 2));
 
                 DiagramCanvas.Children.Add(dot);
 
@@ -314,17 +364,21 @@ namespace tab_trainer.Controls
             double stringSpacing,
             double fretSpacing)
         {
-            IEnumerable<IGrouping<(int Fret, int Finger), int>> groups =
-                Enumerable
-                    .Range(0, StringCount)
-                    .Where(index =>
-                        frets[index] > 0 &&
-                        fingers[index] > 0)
-                    .GroupBy(index =>
-                        (frets[index], fingers[index]))
-                    .Where(group => group.Count() >= 2);
+            IEnumerable<IGrouping<(int Fret, int Finger), int>>
+                groups =
+                    Enumerable
+                        .Range(0, StringCount)
+                        .Where(index =>
+                            frets[index] > 0 &&
+                            fingers[index] > 0)
+                        .GroupBy(index =>
+                            (frets[index], fingers[index]))
+                        .Where(group =>
+                            group.Count() >= 2);
 
-            foreach (IGrouping<(int Fret, int Finger), int> group in groups)
+            foreach (
+                IGrouping<(int Fret, int Finger), int>
+                    group in groups)
             {
                 int firstString = group.Min();
                 int lastString = group.Max();
@@ -343,31 +397,48 @@ namespace tab_trainer.Controls
                     continue;
                 }
 
+                if (group.Key.Fret > VisibleFretCount)
+                {
+                    continue;
+                }
+
                 double centerY =
                     top +
-                    ((group.Key.Fret - 0.5) * fretSpacing);
+                    ((group.Key.Fret - 0.5) *
+                     fretSpacing);
 
                 double barHeight =
                     Math.Clamp(
-                        Math.Min(stringSpacing, fretSpacing) * 0.58,
-                        18,
-                        30);
+                        Math.Min(
+                            stringSpacing,
+                            fretSpacing) * 0.58,
+                        9,
+                        24);
 
                 double startX =
-                    left + (firstString * stringSpacing);
+                    left +
+                    (firstString * stringSpacing);
 
                 double endX =
-                    left + (lastString * stringSpacing);
+                    left +
+                    (lastString * stringSpacing);
 
                 Border barre = new()
                 {
-                    Width = (endX - startX) + barHeight,
+                    Width =
+                        (endX - startX) + barHeight,
                     Height = barHeight,
                     Background = new SolidColorBrush(
                         Color.FromRgb(63, 169, 245)),
                     BorderBrush = Brushes.White,
-                    BorderThickness = new Thickness(1.5),
-                    CornerRadius = new CornerRadius(barHeight / 2)
+                    BorderThickness =
+                        new Thickness(
+                            Math.Clamp(
+                                barHeight * 0.08,
+                                1,
+                                1.5)),
+                    CornerRadius =
+                        new CornerRadius(barHeight / 2)
                 };
 
                 Canvas.SetLeft(
@@ -394,17 +465,21 @@ namespace tab_trainer.Controls
         {
             HashSet<int> result = new();
 
-            IEnumerable<IGrouping<(int Fret, int Finger), int>> groups =
-                Enumerable
-                    .Range(0, StringCount)
-                    .Where(index =>
-                        frets[index] > 0 &&
-                        fingers[index] > 0)
-                    .GroupBy(index =>
-                        (frets[index], fingers[index]))
-                    .Where(group => group.Count() >= 2);
+            IEnumerable<IGrouping<(int Fret, int Finger), int>>
+                groups =
+                    Enumerable
+                        .Range(0, StringCount)
+                        .Where(index =>
+                            frets[index] > 0 &&
+                            fingers[index] > 0)
+                        .GroupBy(index =>
+                            (frets[index], fingers[index]))
+                        .Where(group =>
+                            group.Count() >= 2);
 
-            foreach (IGrouping<(int Fret, int Finger), int> group in groups)
+            foreach (
+                IGrouping<(int Fret, int Finger), int>
+                    group in groups)
             {
                 int firstString = group.Min();
                 int lastString = group.Max();
@@ -442,7 +517,11 @@ namespace tab_trainer.Controls
             {
                 Text = finger.ToString(),
                 Foreground = Brushes.White,
-                FontSize = Math.Clamp(dotSize * 0.55, 12, 17),
+                FontSize =
+                    Math.Clamp(
+                        dotSize * 0.55,
+                        7,
+                        15),
                 FontWeight = FontWeights.Bold,
                 TextAlignment = TextAlignment.Center
             };
@@ -454,41 +533,15 @@ namespace tab_trainer.Controls
 
             Canvas.SetLeft(
                 number,
-                centerX - (number.DesiredSize.Width / 2));
+                centerX -
+                (number.DesiredSize.Width / 2));
 
             Canvas.SetTop(
                 number,
-                centerY - (number.DesiredSize.Height / 2));
+                centerY -
+                (number.DesiredSize.Height / 2));
 
             DiagramCanvas.Children.Add(number);
-        }
-
-        private void DrawEmptyState(
-            double canvasWidth,
-            double canvasHeight)
-        {
-            TextBlock message = new()
-            {
-                Text = "No chord selected",
-                Foreground = new SolidColorBrush(
-                    Color.FromRgb(174, 180, 191)),
-                FontSize = 13
-            };
-
-            message.Measure(
-                new Size(
-                    double.PositiveInfinity,
-                    double.PositiveInfinity));
-
-            Canvas.SetLeft(
-                message,
-                (canvasWidth - message.DesiredSize.Width) / 2);
-
-            Canvas.SetTop(
-                message,
-                canvasHeight - message.DesiredSize.Height - 2);
-
-            DiagramCanvas.Children.Add(message);
         }
     }
 }

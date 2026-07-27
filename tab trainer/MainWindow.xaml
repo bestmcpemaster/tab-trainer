@@ -5,282 +5,353 @@
         Title="Tab Trainer"
         Width="1200"
         Height="700"
-        MinWidth="760"
-        MinHeight="520"
-        Background="#15171C">
+        MinWidth="900"
+        MinHeight="560"
+        Background="#15171C"
+        WindowStartupLocation="CenterScreen">
+
     <Window.Resources>
 
-        <SolidColorBrush x:Key="MenuBackgroundBrush" Color="#23262D"/>
-        <SolidColorBrush x:Key="MenuForegroundBrush" Color="#D4AF37"/>
-        <SolidColorBrush x:Key="MenuHoverBrush" Color="#353A45"/>
-        <SolidColorBrush x:Key="MenuBorderBrush" Color="#555B66"/>
+        <SolidColorBrush
+            x:Key="MenuBackgroundBrush"
+            Color="#23262D"/>
+
+        <SolidColorBrush
+            x:Key="MenuForegroundBrush"
+            Color="#D4AF37"/>
+
+        <SolidColorBrush
+            x:Key="MenuHoverBrush"
+            Color="#353A45"/>
+
+        <SolidColorBrush
+            x:Key="MenuBorderBrush"
+            Color="#555B66"/>
 
         <Style TargetType="Menu">
-            <Setter Property="Background" Value="{StaticResource MenuBackgroundBrush}"/>
-            <Setter Property="Foreground" Value="{StaticResource MenuForegroundBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource MenuBorderBrush}"/>
+            <Setter
+                Property="Background"
+                Value="{StaticResource MenuBackgroundBrush}"/>
+
+            <Setter
+                Property="Foreground"
+                Value="{StaticResource MenuForegroundBrush}"/>
+
+            <Setter
+                Property="BorderBrush"
+                Value="{StaticResource MenuBorderBrush}"/>
         </Style>
 
         <Style TargetType="MenuItem">
-            <Setter Property="Background" Value="{StaticResource MenuBackgroundBrush}"/>
-            <Setter Property="Foreground" Value="{StaticResource MenuForegroundBrush}"/>
+            <Setter
+                Property="Background"
+                Value="{StaticResource MenuBackgroundBrush}"/>
+
+            <Setter
+                Property="Foreground"
+                Value="{StaticResource MenuForegroundBrush}"/>
 
             <Style.Triggers>
 
-                <Trigger Property="IsHighlighted"
-                     Value="True">
-                    <Setter Property="Background"
+                <Trigger
+                    Property="IsHighlighted"
+                    Value="True">
+
+                    <Setter
+                        Property="Background"
                         Value="{StaticResource MenuHoverBrush}"/>
-                    <Setter Property="Foreground"
+
+                    <Setter
+                        Property="Foreground"
                         Value="White"/>
                 </Trigger>
 
-                <Trigger Property="IsSubmenuOpen"
-                     Value="True">
-                    <Setter Property="Background"
+                <Trigger
+                    Property="IsSubmenuOpen"
+                    Value="True">
+
+                    <Setter
+                        Property="Background"
                         Value="{StaticResource MenuHoverBrush}"/>
-                    <Setter Property="Foreground"
+
+                    <Setter
+                        Property="Foreground"
                         Value="White"/>
                 </Trigger>
 
             </Style.Triggers>
         </Style>
 
+        <Style
+            x:Key="TransportButtonStyle"
+            TargetType="Button">
+
+            <Setter
+                Property="MinWidth"
+                Value="72"/>
+
+            <Setter
+                Property="Height"
+                Value="38"/>
+
+            <Setter
+                Property="Margin"
+                Value="4,0"/>
+
+            <Setter
+                Property="Padding"
+                Value="12,4"/>
+
+            <Setter
+                Property="FontSize"
+                Value="14"/>
+
+            <Setter
+                Property="FontWeight"
+                Value="SemiBold"/>
+
+            <Setter
+                Property="Cursor"
+                Value="Hand"/>
+        </Style>
+
     </Window.Resources>
 
     <Grid>
+
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Grid Grid.Row="0" Margin="16,16,16,10">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
+        <!-- Main menu -->
+        <Menu
+            Grid.Row="0"
+            Height="34">
 
-            <!-- Menu -->
-            <Menu
-                Grid.Row="0"
-                Height="34">
-
-                <MenuItem Header="_File">
-                    <MenuItem
-                        Header="Open Guitar Pro..."
-                        Click="OpenGuitarPro_Click"/>
-
-                    <Separator/>
-
-                    <MenuItem
-                        Header="Exit"
-                        Click="Exit_Click"/>
-                </MenuItem>
+            <MenuItem Header="_File">
 
                 <MenuItem
-                    x:Name="ChordsMenu"
-                    Header="_Chords"/>
+                    Header="Open Guitar Pro..."
+                    Click="OpenGuitarPro_Click"/>
 
-                <MenuItem Header="_Help">
-                    <MenuItem
-                        Header="About"
-                        Click="About_Click"/>
-                </MenuItem>
-            </Menu>
+                <Separator/>
 
-            <!-- Title -->
-            <TextBlock
-                Grid.Row="1"
-                Text="TAB TRAINER"
-                Foreground="gray"
-                FontSize="28"
-                FontWeight="Bold"
-                HorizontalAlignment="Center"
-                Margin="0,10,0,14"/>
+                <MenuItem
+                    Header="Exit"
+                    Click="Exit_Click"/>
 
-            <!-- Scrollable trainer area -->
-            <ScrollViewer
-                Grid.Row="2"
-                HorizontalScrollBarVisibility="Auto"
-                VerticalScrollBarVisibility="Auto"
-                CanContentScroll="False">
+            </MenuItem>
 
-                <Grid MinWidth="900" MinHeight="420">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="250"/>
-                        <ColumnDefinition Width="16"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
+            <MenuItem Header="_Input">
 
-                    <!-- Left chord panel -->
-                    <Border
-                        Grid.Column="0"
-                        Background="#23262D"
-                        BorderBrush="#555B66"
-                        BorderThickness="2"
-                        CornerRadius="12"
-                        Padding="14">
+                <MenuItem
+                    Header="Select Input Device..."
+                    IsEnabled="False"/>
 
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
+                <MenuItem
+                    Header="Refresh Devices"
+                    IsEnabled="False"/>
 
-                            <StackPanel Grid.Row="0" Margin="0,0,0,8">
-                                <TextBlock
-                                    Text="CURRENT CHORD"
-                                    Foreground="#AEB4BF"
-                                    FontSize="14"
-                                    FontWeight="SemiBold"
-                                    HorizontalAlignment="Center"/>
+                <Separator/>
 
-                                <TextBlock
-                                    x:Name="CurrentChordNameText"
-                                    Text="G"
-                                    Foreground="White"
-                                    FontSize="22"
-                                    FontWeight="Bold"
-                                    HorizontalAlignment="Center"
-                                    Margin="0,3,0,0"/>
-                            </StackPanel>
+                <MenuItem
+                    Header="Input detection coming later"
+                    IsEnabled="False"/>
 
-                            <controls:ChordDiagramControl
-                                x:Name="ChordDiagram"
-                                Grid.Row="1"
-                                Width="220"
-                                Height="280"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Top"
-                                Margin="0,4,0,0"/>
+            </MenuItem>
 
-                            <StackPanel
-                                Grid.Row="2"
-                                Margin="0,6,0,6">
+            <MenuItem
+                x:Name="ChordsMenu"
+                Header="_Chords"/>
 
-                                <TextBlock
-                                    Text="Detected note"
-                                    Foreground="#AEB4BF"
-                                    FontSize="13"
-                                    HorizontalAlignment="Center"/>
+            <MenuItem Header="_Help">
 
-                                <TextBlock
-                                    x:Name="DetectedNoteText"
-                                    Text="--"
-                                    Foreground="White"
-                                    FontSize="26"
-                                    FontWeight="Bold"
-                                    HorizontalAlignment="Center"/>
-                            </StackPanel>
+                <MenuItem
+                    Header="About"
+                    Click="About_Click"/>
 
-                            <Border
-                                Grid.Row="3"
-                                Background="#181A20"
-                                CornerRadius="8"
-                                Padding="8"
-                                Margin="0,4,0,0">
+            </MenuItem>
 
-                                <StackPanel
-                                    Orientation="Horizontal"
-                                    HorizontalAlignment="Center">
+        </Menu>
 
-                                    <TextBlock
-                                        x:Name="StrumDirectionText"
-                                        Text="↓"
-                                        Foreground="#3FA9F5"
-                                        FontSize="34"
-                                        FontWeight="Bold"
-                                        VerticalAlignment="Center"
-                                        Margin="0,0,8,0"/>
+        <!-- Gameplay area -->
+        <!-- Gameplay area -->
+        <Grid
+    Grid.Row="1"
+    Margin="14,10,14,0"
+    ClipToBounds="True">
 
-                                    <TextBlock
-                                        x:Name="StrumDirectionLabel"
-                                        Text="Down strum"
-                                        Foreground="White"
-                                        FontSize="17"
-                                        FontWeight="SemiBold"
-                                        VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Border>
-                        </Grid>
-                    </Border>
+            <Grid.ColumnDefinitions>
+                <!--
+            The first column gives the chord HUD approximately
+            one seventh of the available window width.
+        -->
+                <ColumnDefinition Width="1*"/>
+                <ColumnDefinition Width="6*"/>
+            </Grid.ColumnDefinitions>
 
-                    <!-- Right note highway -->
-                    <Border
-    Grid.Column="2"
-    Background="#23262D"
-    BorderBrush="#343842"
-    BorderThickness="1"
-    CornerRadius="12"
-    Padding="18">
-
-                        <controls:HighwayControl
+            <!-- Highway remains full width -->
+            <controls:HighwayControl
         x:Name="Highway"
+        Grid.Column="0"
+        Grid.ColumnSpan="2"
         HorizontalAlignment="Stretch"
-        VerticalAlignment="Center"/>
-                    </Border>
-                </Grid>
-            </ScrollViewer>
+        VerticalAlignment="Bottom"/>
 
-            <!-- Bottom controls -->
-            <Grid
-                Grid.Row="3"
-                Margin="0,12,0,0">
+            <!--
+        Responsive chord HUD.
+
+        The Viewbox scales the complete HUD—including the chord name,
+        fretboard, dots, and finger numbers—as the window changes size.
+    -->
+            <Viewbox
+        Grid.Column="0"
+        HorizontalAlignment="Stretch"
+        VerticalAlignment="Top"
+        Stretch="Uniform"
+        StretchDirection="Both"
+        Margin="12,8,10,0"
+        Panel.ZIndex="200">
+
+                <!-- Fixed design size; Viewbox handles visual scaling -->
+                <Border
+            Width="124"
+            Height="150"
+            Padding="6"
+            Background="#3D1A1D23"
+            BorderBrush="#55606875"
+            BorderThickness="1"
+            CornerRadius="7">
+
+                    <Grid>
+
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock
+                    x:Name="CurrentChordNameText"
+                    Grid.Row="0"
+                    Text="G"
+                    Foreground="White"
+                    FontSize="17"
+                    FontWeight="Bold"
+                    HorizontalAlignment="Center"
+                    Margin="0,0,0,2"/>
+
+                        <controls:ChordDiagramControl
+                    x:Name="ChordDiagram"
+                    Grid.Row="1"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch"/>
+
+                    </Grid>
+
+                </Border>
+
+            </Viewbox>
+
+            <!--
+        ChordPresenter currently requires these controls.
+        They remain hidden until ChordPresenter is updated.
+    -->
+            <Grid Visibility="Collapsed">
+
+                <TextBlock
+            x:Name="StrumDirectionText"
+            Text="↓"/>
+
+                <TextBlock
+            x:Name="StrumDirectionLabel"
+            Text="Down strum"/>
+
+            </Grid>
+
+        </Grid>
+
+        <!-- Playback transport -->
+        <Border
+            Grid.Row="2"
+            Margin="14,0,14,10"
+            Padding="12,10"
+            Background="#23262D"
+            BorderBrush="#343842"
+            BorderThickness="1"
+            CornerRadius="9">
+
+            <Grid>
 
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="250"/>
-                    <ColumnDefinition Width="16"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Reserved for the input meter created in MainWindow.xaml.cs -->
-                <Border
-                    Grid.Column="0"
-                    Height="70"
-                    Background="Transparent"/>
-
                 <StackPanel
-                    Grid.Column="2"
-                    Orientation="Vertical"
+                    Grid.Column="1"
+                    Orientation="Horizontal"
                     HorizontalAlignment="Center">
 
-                    <ComboBox
-                        x:Name="InputDeviceComboBox"
-                        Width="360"
-                        Height="34"
-                        Margin="0,0,0,8"
-                        DisplayMemberPath="ProductName"/>
+                    <Button
+                        Content="|◀"
+                        ToolTip="Return to beginning"
+                        Style="{StaticResource TransportButtonStyle}"
+                        Click="RestartButton_Click"/>
 
-                    <StackPanel
-                        Orientation="Horizontal"
-                        HorizontalAlignment="Center">
+                    <Button
+                        Content="◀"
+                        ToolTip="Previous section — coming later"
+                        Style="{StaticResource TransportButtonStyle}"
+                        IsEnabled="False"/>
 
-                        <Button
-                            Content="Start"
-                            Width="120"
-                            Height="42"
-                            Margin="5"
-                            FontWeight="SemiBold"
-                            Click="StartButton_Click"/>
+                    <Button
+                        Content="▶ Play"
+                        ToolTip="Start playback"
+                        Style="{StaticResource TransportButtonStyle}"
+                        Click="StartButton_Click"/>
 
-                        <CheckBox
-                            Content="Wait for correct note"
-                            Foreground="White"
-                            FontSize="16"
-                            VerticalAlignment="Center"
-                            Margin="20,0,0,0"/>
-                    </StackPanel>
+                    <Button
+                        Content="■ Stop"
+                        ToolTip="Stop playback"
+                        Style="{StaticResource TransportButtonStyle}"
+                        Click="StopButton_Click"/>
+
+                    <Button
+                        Content="▶"
+                        ToolTip="Next section — coming later"
+                        Style="{StaticResource TransportButtonStyle}"
+                        IsEnabled="False"/>
+
+                    <Button
+                        Content="▶|"
+                        ToolTip="Jump to end — coming later"
+                        Style="{StaticResource TransportButtonStyle}"
+                        IsEnabled="False"/>
+
+                    <ToggleButton
+                        Content="Loop"
+                        MinWidth="76"
+                        Height="38"
+                        Margin="14,0,4,0"
+                        Padding="12,4"
+                        FontSize="14"
+                        FontWeight="SemiBold"
+                        ToolTip="Loop playback — coming later"
+                        IsEnabled="False"/>
+
                 </StackPanel>
+
             </Grid>
-        </Grid>
+
+        </Border>
 
         <!-- Application status -->
         <StatusBar
-            Grid.Row="1"
+            Grid.Row="3"
             Height="28"
             Background="#23262D"
             Foreground="White"
@@ -288,7 +359,9 @@
             BorderThickness="0,1,0,0">
 
             <StatusBarItem>
+
                 <StackPanel Orientation="Horizontal">
+
                     <Ellipse
                         x:Name="StatusIndicator"
                         Width="9"
@@ -302,8 +375,13 @@
                         Text="Ready"
                         FontSize="13"
                         VerticalAlignment="Center"/>
+
                 </StackPanel>
+
             </StatusBarItem>
+
         </StatusBar>
+
     </Grid>
+
 </Window>

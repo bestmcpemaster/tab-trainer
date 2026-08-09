@@ -18,10 +18,23 @@ namespace tab_trainer
         private readonly SongImportCoordinator _songImportCoordinator;
         private readonly PlaybackSession _playbackSession = new();
         private readonly ChordPresenter _chordPresenter;
+        private readonly AudioInputService _audioInputService;
+        private readonly AudioInputMenuPresenter _audioInputMenuPresenter;
 
         public MainWindow()
         {
             InitializeComponent();
+
+            _audioInputService =
+                new AudioInputService();
+
+            _audioInputMenuPresenter =
+                new AudioInputMenuPresenter(
+                    SelectInputDeviceMenu,
+                    RefreshInputDevicesMenu,
+                    _audioInputService);
+
+            _audioInputMenuPresenter.Initialize();
 
             Highway.SetPlaybackTimeline(
                 _playbackSession.Timeline);
@@ -148,6 +161,50 @@ namespace tab_trainer
             AnimationTimer_Tick(sender, e);
         }
 
+        private void OpenTuner_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            int deviceNumber =
+                _audioInputMenuPresenter
+                    .SelectedDeviceNumber;
+
+            if (deviceNumber < 0)
+            {
+                _audioInputMenuPresenter.RefreshDevices();
+
+                deviceNumber =
+                    _audioInputMenuPresenter
+                        .SelectedDeviceNumber;
+            }
+
+            if (deviceNumber < 0)
+            {
+                UpdateStatus(
+                    "No audio input device is available",
+                    StatusKind.Warning);
+
+                MessageBox.Show(
+                    "Connect or enable an audio input device, " +
+                    "then choose Input > Refresh Devices.",
+                    "Guitar Tuner",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+
+                return;
+            }
+
+            TunerWindow tunerWindow =
+                new(
+                    _audioInputService,
+                    deviceNumber)
+                {
+                    Owner = this
+                };
+
+            tunerWindow.ShowDialog();
+        }
+
         private void OpenGuitarPro_Click(
             object sender,
             RoutedEventArgs e)
@@ -254,6 +311,7 @@ namespace tab_trainer
             CompositionTarget.Rendering -= OnRendering;
 
             _playbackSession.Stop();
+            _audioInputService.Dispose();
         }
 
         private enum StatusKind

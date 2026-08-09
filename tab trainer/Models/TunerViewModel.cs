@@ -1,8 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using tab_trainer.Data;
 using tab_trainer.Models;
 using tab_trainer.Services;
+using tab_trainer.Services.Pitch;
 
 namespace tab_trainer.ViewModels
 {
@@ -10,7 +13,11 @@ namespace tab_trainer.ViewModels
         INotifyPropertyChanged,
         IDisposable
     {
+        private const double InTuneToleranceCents = 5.0;
+        private const double InTuneExitToleranceCents = 8.0;
+
         private readonly INoteDetectionService _noteDetectionService;
+        private readonly AudioInputService _audioInputService;
 
         private string _noteName = "--";
         private string _frequencyText = "0.00 Hz";
@@ -18,23 +25,156 @@ namespace tab_trainer.ViewModels
         private double _centsOffset;
         private double _confidence;
         private double _volume;
-        private string _tuningStatus = "Play a note";
+        private string _tuningStatus = "Play string 6";
+        private string _targetNoteName = "--";
+        private string _targetFrequencyText = "-- Hz";
+        private bool _hasTuningFeedback;
+        private bool _isInTune;
+        private TuningPreset _selectedTuningPreset =
+            TuningPresetLibrary.Standard;
+        private int _selectedString = 6;
+        private DetectedNote? _lastDetectedNote;
         private bool _isDisposed;
 
         public TunerViewModel(
-            INoteDetectionService noteDetectionService)
+            INoteDetectionService noteDetectionService,
+            AudioInputService audioInputService)
         {
             _noteDetectionService =
                 noteDetectionService ??
                 throw new ArgumentNullException(
                     nameof(noteDetectionService));
 
+            _audioInputService =
+                audioInputService ??
+                throw new ArgumentNullException(
+                    nameof(audioInputService));
+
             _noteDetectionService.DetectionAvailable +=
                 NoteDetectionService_DetectionAvailable;
+
+            _audioInputService.InputLevelChanged +=
+                AudioInputService_InputLevelChanged;
+
+            UpdateTarget();
         }
 
         public event PropertyChangedEventHandler?
             PropertyChanged;
+
+        public IReadOnlyList<TuningPreset> TuningPresets =>
+            TuningPresetLibrary.All;
+
+        public TuningPreset SelectedTuningPreset
+        {
+            get => _selectedTuningPreset;
+
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+
+                if (ReferenceEquals(
+                        _selectedTuningPreset,
+                        value))
+                {
+                    return;
+                }
+
+                _selectedTuningPreset = value;
+                OnPropertyChanged();
+
+                UpdateTarget();
+            }
+        }
+
+        public int SelectedString
+        {
+            get => _selectedString;
+
+            set
+            {
+                if (value < 1 || value > 6)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(value),
+                        "A guitar string number must be from 1 through 6.");
+                }
+
+                if (_selectedString == value)
+                {
+                    return;
+                }
+
+                _selectedString = value;
+                OnPropertyChanged();
+
+                UpdateTarget();
+            }
+        }
+
+        public string TargetNoteName
+        {
+            get => _targetNoteName;
+
+            private set
+            {
+                if (_targetNoteName == value)
+                {
+                    return;
+                }
+
+                _targetNoteName = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public string TargetFrequencyText
+        {
+            get => _targetFrequencyText;
+
+            private set
+            {
+                if (_targetFrequencyText == value)
+                {
+                    return;
+                }
+
+                _targetFrequencyText = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public bool HasTuningFeedback
+        {
+            get => _hasTuningFeedback;
+
+            private set
+            {
+                if (_hasTuningFeedback == value)
+                {
+                    return;
+                }
+
+                _hasTuningFeedback = value;
+                OnPropertyChanged();
+            }
+        }
+
+        public bool IsInTune
+        {
+            get => _isInTune;
+
+            private set
+            {
+                if (_isInTune == value)
+                {
+                    return;
+                }
+
+                _isInTune = value;
+                OnPropertyChanged();
+            }
+        }
 
         public string NoteName
         {
@@ -183,6 +323,29 @@ namespace tab_trainer.ViewModels
             DetectedNote note =
                 frame.Notes[0];
 
+            _lastDetectedNote = note;
+
+            ApplyDetectedNote(note);
+        }
+
+        private void AudioInputService_InputLevelChanged(
+            object? sender,
+            double inputLevel)
+        {
+            Volume = inputLevel;
+        }
+
+        private void ApplyDetectedNote(
+            DetectedNote note)
+        {
+            TuningString targetString =
+                GetSelectedTuningString();
+
+            double targetCentsOffset =
+                PitchMath.FrequencyToCents(
+                    note.Frequency,
+                    targetString.Frequency);
+
             NoteName =
                 note.NoteName;
 
@@ -191,41 +354,94 @@ namespace tab_trainer.ViewModels
 
             CentsOffset =
                 Math.Clamp(
-                    note.CentsOff,
+                    targetCentsOffset,
                     -50.0,
                     50.0);
 
             CentsText =
-                $"{note.CentsOff:+0.0;-0.0;0.0} cents";
+                $"{targetCentsOffset:+0.0;-0.0;0.0} cents";
 
             Confidence =
                 note.Confidence * 100.0;
 
-            Volume =
-                note.Volume;
+            HasTuningFeedback = true;
+
+            double absoluteTargetCents =
+                Math.Abs(
+                    targetCentsOffset);
+
+            IsInTune =
+                IsInTune
+                    ? absoluteTargetCents <=
+                        InTuneExitToleranceCents
+                    : absoluteTargetCents <=
+                        InTuneToleranceCents;
 
             TuningStatus =
                 GetTuningStatus(
-                    note.CentsOff);
+                    targetCentsOffset,
+                    IsInTune);
+        }
+
+        private void UpdateTarget()
+        {
+            TuningString targetString =
+                GetSelectedTuningString();
+
+            TargetNoteName =
+                targetString.NoteName;
+
+            TargetFrequencyText =
+                $"{targetString.Frequency:F2} Hz";
+
+            if (_lastDetectedNote is not null)
+            {
+                ApplyDetectedNote(
+                    _lastDetectedNote);
+
+                return;
+            }
+
+            HasTuningFeedback = false;
+            IsInTune = false;
+            CentsOffset = 0.0;
+            CentsText = "-- cents";
+            TuningStatus =
+                $"Play string {SelectedString}";
+        }
+
+        private TuningString GetSelectedTuningString()
+        {
+            foreach (TuningString tuningString in
+                     SelectedTuningPreset.Strings)
+            {
+                if (tuningString.StringNumber ==
+                    SelectedString)
+                {
+                    return tuningString;
+                }
+            }
+
+            throw new InvalidOperationException(
+                $"Tuning preset '{SelectedTuningPreset.Name}' " +
+                $"does not define guitar string {SelectedString}.");
         }
 
         private static string GetTuningStatus(
-            double centsOff)
+            double centsOff,
+            bool isInTune)
         {
-            double absoluteCents =
-                Math.Abs(centsOff);
-
-            if (absoluteCents <= 5.0)
+            if (isInTune)
             {
-                return "In tune";
+                return "In Tune";
             }
 
             if (centsOff < 0)
             {
-                return "Flat";
+                return "Tune Up";
             }
 
-            return "Sharp";
+            return "Tune Down";
         }
 
         private void ThrowIfDisposed()
@@ -254,6 +470,9 @@ namespace tab_trainer.ViewModels
 
             _noteDetectionService.DetectionAvailable -=
                 NoteDetectionService_DetectionAvailable;
+
+            _audioInputService.InputLevelChanged -=
+                AudioInputService_InputLevelChanged;
 
             _noteDetectionService.Stop();
 

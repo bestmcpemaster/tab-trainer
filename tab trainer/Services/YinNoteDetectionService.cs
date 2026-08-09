@@ -33,7 +33,7 @@ namespace tab_trainer.Services
                 new YinPitchDetector(
                     DetectorBufferSize)
                 {
-                    MinimumFrequency = 70.0,
+                    MinimumFrequency = 60.0,
                     MaximumFrequency = 1000.0,
                     Threshold = 0.10
                 };
@@ -85,6 +85,7 @@ namespace tab_trainer.Services
 
             if (samples.Length < DetectorBufferSize)
             {
+                EmitNoPitchFrame();
                 return;
             }
 
@@ -103,6 +104,7 @@ namespace tab_trainer.Services
             // is less likely to be interpreted as a note.
             if (volume < 0.5)
             {
+                EmitNoPitchFrame();
                 return;
             }
 
@@ -113,6 +115,7 @@ namespace tab_trainer.Services
 
             if (!result.IsDetected)
             {
+                EmitNoPitchFrame();
                 return;
             }
 
@@ -163,6 +166,17 @@ namespace tab_trainer.Services
             DetectionAvailable?.Invoke(
                 this,
                 frame);
+        }
+
+        private void EmitNoPitchFrame()
+        {
+            DetectionAvailable?.Invoke(
+                this,
+                new DetectionFrame
+                {
+                    Timestamp =
+                        DateTime.UtcNow
+                });
         }
 
         private void AudioInputService_SamplesAvailable(

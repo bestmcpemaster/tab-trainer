@@ -12,6 +12,28 @@
         <SolidColorBrush x:Key="String2Brush" Color="#E1E3E5"/>
         <SolidColorBrush x:Key="String1Brush" Color="#ECEDEE"/>
         <SolidColorBrush x:Key="SelectedStringBrush" Color="#61D68A"/>
+        <SolidColorBrush x:Key="SelectedPegBackgroundBrush" Color="#183FA9F5"/>
+        <SolidColorBrush x:Key="SelectedPegBorderBrush" Color="#8C3FA9F5"/>
+        <SolidColorBrush x:Key="CorrectPegBackgroundBrush" Color="#2461D68A"/>
+        <SolidColorBrush x:Key="CorrectPegBorderBrush" Color="#D961D68A"/>
+        <SolidColorBrush x:Key="IncorrectPegBackgroundBrush" Color="#24F4C95D"/>
+        <SolidColorBrush x:Key="IncorrectPegBorderBrush" Color="#D9F4C95D"/>
+
+        <DropShadowEffect x:Key="SelectedPegGlow"
+                          Color="#3FA9F5"
+                          BlurRadius="14"
+                          ShadowDepth="0"
+                          Opacity="0.55"/>
+        <DropShadowEffect x:Key="CorrectPegGlow"
+                          Color="#61D68A"
+                          BlurRadius="20"
+                          ShadowDepth="0"
+                          Opacity="0.85"/>
+        <DropShadowEffect x:Key="IncorrectPegGlow"
+                          Color="#F4C95D"
+                          BlurRadius="18"
+                          ShadowDepth="0"
+                          Opacity="0.75"/>
 
         <Style x:Key="TuningPegButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>

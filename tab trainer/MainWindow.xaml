@@ -148,18 +148,19 @@
             <MenuItem Header="_Input">
 
                 <MenuItem
-                    Header="Select Input Device..."
-                    IsEnabled="False"/>
-
-                <MenuItem
-                    Header="Refresh Devices"
-                    IsEnabled="False"/>
+                    Header="Guitar Tuner..."
+                    Click="OpenTuner_Click"/>
 
                 <Separator/>
 
                 <MenuItem
-                    Header="Input detection coming later"
-                    IsEnabled="False"/>
+                    x:Name="SelectInputDeviceMenu"
+                    Header="Select Input Device..."
+                    IsEnabled="True"/>
+
+                <MenuItem
+                    x:Name="RefreshInputDevicesMenu"
+                    Header="Refresh Devices"/>
 
             </MenuItem>
 

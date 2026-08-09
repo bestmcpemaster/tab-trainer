@@ -1,5 +1,6 @@
 ﻿using System;
 using tab_trainer.Models;
+using tab_trainer.Services.Pitch;
 
 namespace tab_trainer.Services
 {
@@ -15,6 +16,11 @@ namespace tab_trainer.Services
 
         private int? _candidateMidiNote;
         private int _candidateFrameCount;
+        private double _candidateFrequencySum;
+        private double _candidateConfidenceSum;
+        private double _candidateVolumeSum;
+        private double _candidateMinimumFrequency;
+        private double _candidateMaximumFrequency;
 
         private int? _lastEmittedMidiNote;
         private DateTime _lastEmissionTime;
@@ -54,7 +60,13 @@ namespace tab_trainer.Services
         /// accepting a newly detected note.
         /// </summary>
         public int RequiredStableFrames { get; set; } =
-            2;
+            3;
+
+        /// <summary>
+        /// Maximum frequency spread allowed across a stable frame window.
+        /// </summary>
+        public double MaximumStableCentsRange { get; set; } =
+            8.0;
 
         /// <summary>
         /// Minimum time before emitting the same note again.
@@ -136,7 +148,7 @@ namespace tab_trainer.Services
             }
 
             TrackCandidate(
-                detectedNote.MidiNote);
+                detectedNote);
 
             int requiredFrames =
                 Math.Max(
@@ -149,12 +161,18 @@ namespace tab_trainer.Services
                 return;
             }
 
+            DetectedNote stableDetectedNote =
+                CreateStableDetectedNote(
+                    detectedNote);
+
+            ResetCandidate();
+
             DateTime now =
                 DateTime.UtcNow;
 
             bool isDuplicate =
                 _lastEmittedMidiNote ==
-                    detectedNote.MidiNote &&
+                    stableDetectedNote.MidiNote &&
                 now - _lastEmissionTime <
                     DuplicateSuppressionTime;
 
@@ -164,7 +182,7 @@ namespace tab_trainer.Services
             }
 
             _lastEmittedMidiNote =
-                detectedNote.MidiNote;
+                stableDetectedNote.MidiNote;
 
             _lastEmissionTime =
                 now;
@@ -178,7 +196,7 @@ namespace tab_trainer.Services
                     Notes =
                         new[]
                         {
-                            detectedNote
+                            stableDetectedNote
                         }
                 };
 
@@ -206,20 +224,111 @@ namespace tab_trainer.Services
         }
 
         private void TrackCandidate(
-            int midiNote)
+            DetectedNote detectedNote)
         {
-            if (_candidateMidiNote ==
-                midiNote)
+            if (_candidateMidiNote !=
+                detectedNote.MidiNote)
             {
-                _candidateFrameCount++;
+                BeginCandidate(
+                    detectedNote);
+
                 return;
             }
 
-            _candidateMidiNote =
-                midiNote;
+            double minimumFrequency =
+                Math.Min(
+                    _candidateMinimumFrequency,
+                    detectedNote.Frequency);
 
-            _candidateFrameCount =
-                1;
+            double maximumFrequency =
+                Math.Max(
+                    _candidateMaximumFrequency,
+                    detectedNote.Frequency);
+
+            double centsRange =
+                PitchMath.FrequencyToCents(
+                    maximumFrequency,
+                    minimumFrequency);
+
+            double maximumRange =
+                Math.Max(
+                    0.0,
+                    MaximumStableCentsRange);
+
+            if (centsRange > maximumRange)
+            {
+                BeginCandidate(
+                    detectedNote);
+
+                return;
+            }
+
+            _candidateFrameCount++;
+            _candidateFrequencySum +=
+                detectedNote.Frequency;
+            _candidateConfidenceSum +=
+                detectedNote.Confidence;
+            _candidateVolumeSum +=
+                detectedNote.Volume;
+            _candidateMinimumFrequency =
+                minimumFrequency;
+            _candidateMaximumFrequency =
+                maximumFrequency;
+        }
+
+        private void BeginCandidate(
+            DetectedNote detectedNote)
+        {
+            _candidateMidiNote =
+                detectedNote.MidiNote;
+
+            _candidateFrameCount = 1;
+            _candidateFrequencySum =
+                detectedNote.Frequency;
+            _candidateConfidenceSum =
+                detectedNote.Confidence;
+            _candidateVolumeSum =
+                detectedNote.Volume;
+            _candidateMinimumFrequency =
+                detectedNote.Frequency;
+            _candidateMaximumFrequency =
+                detectedNote.Frequency;
+        }
+
+        private DetectedNote CreateStableDetectedNote(
+            DetectedNote latestDetectedNote)
+        {
+            int frameCount =
+                Math.Max(
+                    1,
+                    _candidateFrameCount);
+
+            double averageFrequency =
+                _candidateFrequencySum /
+                frameCount;
+
+            double referenceFrequency =
+                PitchMath.MidiToFrequency(
+                    latestDetectedNote.MidiNote);
+
+            return new DetectedNote
+            {
+                Frequency = averageFrequency,
+                MidiNote =
+                    latestDetectedNote.MidiNote,
+                NoteName =
+                    latestDetectedNote.NoteName,
+                CentsOff =
+                    PitchMath.FrequencyToCents(
+                        averageFrequency,
+                        referenceFrequency),
+                Confidence =
+                    _candidateConfidenceSum /
+                    frameCount,
+                Volume =
+                    _candidateVolumeSum /
+                    frameCount
+            };
         }
 
         private void ResetCandidate()
@@ -229,6 +338,12 @@ namespace tab_trainer.Services
 
             _candidateFrameCount =
                 0;
+
+            _candidateFrequencySum = 0.0;
+            _candidateConfidenceSum = 0.0;
+            _candidateVolumeSum = 0.0;
+            _candidateMinimumFrequency = 0.0;
+            _candidateMaximumFrequency = 0.0;
         }
 
         private void ResetState()

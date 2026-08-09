@@ -4,6 +4,52 @@
              MinWidth="220"
              MinHeight="360">
 
+    <UserControl.Resources>
+        <SolidColorBrush x:Key="String6Brush" Color="#B99052"/>
+        <SolidColorBrush x:Key="String5Brush" Color="#B99052"/>
+        <SolidColorBrush x:Key="String4Brush" Color="#B99052"/>
+        <SolidColorBrush x:Key="String3Brush" Color="#D5D8DB"/>
+        <SolidColorBrush x:Key="String2Brush" Color="#E1E3E5"/>
+        <SolidColorBrush x:Key="String1Brush" Color="#ECEDEE"/>
+        <SolidColorBrush x:Key="SelectedStringBrush" Color="#61D68A"/>
+
+        <Style x:Key="TuningPegButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="HitTargetBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="Transparent"
+                                BorderThickness="2"
+                                CornerRadius="14">
+                            <ContentPresenter/>
+                        </Border>
+
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#153FAF78"/>
+                            </Trigger>
+
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Background" Value="#2653C785"/>
+                            </Trigger>
+
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="HitTargetBorder"
+                                        Property="BorderBrush"
+                                        Value="#AAFFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
     <Viewbox Stretch="Uniform">
         <Canvas Width="360"
                 Height="520">
@@ -45,6 +91,79 @@
                         C 168,316 174,367 180,403
                         C 186,367 192,316 196,244
                         C 200,175 196,107 180,55 Z"/>
+
+            <!-- Selection highlights remain behind the tuning hardware. -->
+            <Border x:Name="String6PegHighlight"
+                    Width="100"
+                    Height="70"
+                    Background="#183FAF78"
+                    BorderBrush="#8C61D68A"
+                    BorderThickness="3"
+                    CornerRadius="14"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    Canvas.Left="1"
+                    Canvas.Top="98"/>
+
+            <Border x:Name="String5PegHighlight"
+                    Width="100"
+                    Height="70"
+                    Background="#183FAF78"
+                    BorderBrush="#8C61D68A"
+                    BorderThickness="3"
+                    CornerRadius="14"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    Canvas.Left="7"
+                    Canvas.Top="199"/>
+
+            <Border x:Name="String4PegHighlight"
+                    Width="100"
+                    Height="70"
+                    Background="#183FAF78"
+                    BorderBrush="#8C61D68A"
+                    BorderThickness="3"
+                    CornerRadius="14"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    Canvas.Left="13"
+                    Canvas.Top="300"/>
+
+            <Border x:Name="String3PegHighlight"
+                    Width="100"
+                    Height="70"
+                    Background="#183FAF78"
+                    BorderBrush="#8C61D68A"
+                    BorderThickness="3"
+                    CornerRadius="14"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    Canvas.Left="259"
+                    Canvas.Top="98"/>
+
+            <Border x:Name="String2PegHighlight"
+                    Width="100"
+                    Height="70"
+                    Background="#183FAF78"
+                    BorderBrush="#8C61D68A"
+                    BorderThickness="3"
+                    CornerRadius="14"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    Canvas.Left="253"
+                    Canvas.Top="199"/>
+
+            <Border x:Name="String1PegHighlight"
+                    Width="100"
+                    Height="70"
+                    Background="#183FAF78"
+                    BorderBrush="#8C61D68A"
+                    BorderThickness="3"
+                    CornerRadius="14"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"
+                    Canvas.Left="247"
+                    Canvas.Top="300"/>
 
             <!-- Left tuning machine plates -->
             <Rectangle Width="31"
@@ -221,58 +340,131 @@
             <!-- Six strings: fixed six-string guitar design -->
 
             <!-- String 6: low E -->
-            <Line X1="84"
+            <Line x:Name="String6Line"
+                  X1="84"
                   Y1="132"
                   X2="135"
                   Y2="520"
-                  Stroke="#B99052"
+                  Stroke="{StaticResource String6Brush}"
                   StrokeThickness="5"
                   StrokeStartLineCap="Round"/>
 
             <!-- String 5: A -->
-            <Line X1="90"
+            <Line x:Name="String5Line"
+                  X1="90"
                   Y1="233"
                   X2="153"
                   Y2="520"
-                  Stroke="#B99052"
+                  Stroke="{StaticResource String5Brush}"
                   StrokeThickness="4"
                   StrokeStartLineCap="Round"/>
 
             <!-- String 4: D -->
-            <Line X1="96"
+            <Line x:Name="String4Line"
+                  X1="96"
                   Y1="334"
                   X2="171"
                   Y2="520"
-                  Stroke="#B99052"
+                  Stroke="{StaticResource String4Brush}"
                   StrokeThickness="3.4"
                   StrokeStartLineCap="Round"/>
 
             <!-- String 3: G -->
-            <Line X1="276"
+            <Line x:Name="String3Line"
+                  X1="276"
                   Y1="132"
                   X2="189"
                   Y2="520"
-                  Stroke="#D5D8DB"
+                  Stroke="{StaticResource String3Brush}"
                   StrokeThickness="2.8"
                   StrokeStartLineCap="Round"/>
 
             <!-- String 2: B -->
-            <Line X1="270"
+            <Line x:Name="String2Line"
+                  X1="270"
                   Y1="233"
                   X2="207"
                   Y2="520"
-                  Stroke="#E1E3E5"
+                  Stroke="{StaticResource String2Brush}"
                   StrokeThickness="2.1"
                   StrokeStartLineCap="Round"/>
 
             <!-- String 1: high E -->
-            <Line X1="264"
+            <Line x:Name="String1Line"
+                  X1="264"
                   Y1="334"
                   X2="225"
                   Y2="520"
-                  Stroke="#ECEDEE"
+                  Stroke="{StaticResource String1Brush}"
                   StrokeThickness="1.5"
                   StrokeStartLineCap="Round"/>
+
+            <!-- Large transparent targets make each complete peg easy to select. -->
+            <Button Width="100"
+                    Height="70"
+                    Style="{StaticResource TuningPegButtonStyle}"
+                    Tag="6"
+                    ToolTip="Select string 6 (low E)"
+                    AutomationProperties.Name="Select string 6, low E"
+                    Click="TuningPeg_Click"
+                    Canvas.Left="1"
+                    Canvas.Top="98"
+                    Panel.ZIndex="100"/>
+
+            <Button Width="100"
+                    Height="70"
+                    Style="{StaticResource TuningPegButtonStyle}"
+                    Tag="5"
+                    ToolTip="Select string 5 (A)"
+                    AutomationProperties.Name="Select string 5, A"
+                    Click="TuningPeg_Click"
+                    Canvas.Left="7"
+                    Canvas.Top="199"
+                    Panel.ZIndex="100"/>
+
+            <Button Width="100"
+                    Height="70"
+                    Style="{StaticResource TuningPegButtonStyle}"
+                    Tag="4"
+                    ToolTip="Select string 4 (D)"
+                    AutomationProperties.Name="Select string 4, D"
+                    Click="TuningPeg_Click"
+                    Canvas.Left="13"
+                    Canvas.Top="300"
+                    Panel.ZIndex="100"/>
+
+            <Button Width="100"
+                    Height="70"
+                    Style="{StaticResource TuningPegButtonStyle}"
+                    Tag="3"
+                    ToolTip="Select string 3 (G)"
+                    AutomationProperties.Name="Select string 3, G"
+                    Click="TuningPeg_Click"
+                    Canvas.Left="259"
+                    Canvas.Top="98"
+                    Panel.ZIndex="100"/>
+
+            <Button Width="100"
+                    Height="70"
+                    Style="{StaticResource TuningPegButtonStyle}"
+                    Tag="2"
+                    ToolTip="Select string 2 (B)"
+                    AutomationProperties.Name="Select string 2, B"
+                    Click="TuningPeg_Click"
+                    Canvas.Left="253"
+                    Canvas.Top="199"
+                    Panel.ZIndex="100"/>
+
+            <Button Width="100"
+                    Height="70"
+                    Style="{StaticResource TuningPegButtonStyle}"
+                    Tag="1"
+                    ToolTip="Select string 1 (high E)"
+                    AutomationProperties.Name="Select string 1, high E"
+                    Click="TuningPeg_Click"
+                    Canvas.Left="247"
+                    Canvas.Top="300"
+                    Panel.ZIndex="100"/>
 
         </Canvas>
     </Viewbox>

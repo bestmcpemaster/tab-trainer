@@ -38,5 +38,11 @@
         public bool IsHarmonic { get; set; }
 
         public bool HasVibrato { get; set; }
+
+        public NoteEvaluationState EvaluationState
+        {
+            get;
+            set;
+        } = NoteEvaluationState.Upcoming;
     }
 }

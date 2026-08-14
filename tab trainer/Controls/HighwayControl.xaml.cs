@@ -16,6 +16,7 @@ namespace tab_trainer.Controls
 
         private const double NoteWidth = 36;
         private const double PixelsPerSecond = 375;
+        private const double FeedbackDurationSeconds = 0.35;
 
         private PlaybackTimeline? _playbackTimeline;
 
@@ -45,6 +46,13 @@ namespace tab_trainer.Controls
 
         public bool HasPlayableNotes =>
             _playbackTimeline?.NoteCount > 0;
+
+        public double GetSongPlaybackTime(
+            double playbackTimeSeconds)
+        {
+            return playbackTimeSeconds -
+                   GetLeadInSeconds();
+        }
 
         public void LoadSong(
             Song song)
@@ -80,10 +88,7 @@ namespace tab_trainer.Controls
                     "before rendering playback.");
 
             double leadInSeconds =
-                Math.Max(
-                    NoteSpawnX - PlayLineX,
-                    0) /
-                PixelsPerSecond;
+                GetLeadInSeconds();
 
             /*
              * Song time begins before zero for rendering purposes.
@@ -95,14 +100,16 @@ namespace tab_trainer.Controls
                 leadInSeconds;
 
             playbackTimeline.UpdateCurrentNote(
-                visualPlaybackTimeSeconds);
+                visualPlaybackTimeSeconds -
+                FeedbackDurationSeconds);
 
             List<NoteVisual> noteVisuals =
                 _renderer.CreateMovingNoteVisuals(
                     playbackTimeline
                         .EnumerateVisibleNotes(
                             visualPlaybackTimeSeconds,
-                            leadInSeconds),
+                            leadInSeconds,
+                            FeedbackDurationSeconds),
                     visualPlaybackTimeSeconds)
                 .ToList();
 
@@ -128,6 +135,14 @@ namespace tab_trainer.Controls
             }
 
             return true;
+        }
+
+        private double GetLeadInSeconds()
+        {
+            return Math.Max(
+                       NoteSpawnX - PlayLineX,
+                       0) /
+                   PixelsPerSecond;
         }
 
         public void ResetNote()

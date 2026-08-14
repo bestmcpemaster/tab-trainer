@@ -16,7 +16,11 @@
 
         public int Fret { get; init; }
 
-        public bool IsHit { get; init; }
+        public Models.NoteEvaluationState EvaluationState
+        {
+            get;
+            init;
+        }
 
         public double Opacity { get; init; } = 1.0;
     }

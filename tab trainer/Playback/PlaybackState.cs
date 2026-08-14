@@ -4,6 +4,7 @@
     {
         Idle,
         Playing,
+        Paused,
         Finished
     }
 }

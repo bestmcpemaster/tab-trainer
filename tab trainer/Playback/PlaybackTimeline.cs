@@ -13,6 +13,9 @@ namespace tab_trainer.Playback
         public int NoteCount =>
             _notes.Count;
 
+        public IReadOnlyList<SongNote> Notes =>
+            _notes;
+
         public bool HasFinished =>
             _currentIndex >= _notes.Count;
 
@@ -56,7 +59,8 @@ namespace tab_trainer.Playback
 
         public IEnumerable<SongNote> EnumerateVisibleNotes(
             double playbackTimeSeconds,
-            double leadInSeconds)
+            double leadInSeconds,
+            double feedbackDurationSeconds)
         {
             for (int i = _currentIndex;
                  i < _notes.Count;
@@ -68,7 +72,8 @@ namespace tab_trainer.Playback
                     note.StartTimeSeconds -
                     playbackTimeSeconds;
 
-                if (secondsUntilHit < 0)
+                if (secondsUntilHit <
+                    -feedbackDurationSeconds)
                 {
                     continue;
                 }

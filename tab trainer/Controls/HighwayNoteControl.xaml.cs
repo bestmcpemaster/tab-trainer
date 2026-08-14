@@ -30,9 +30,16 @@ namespace tab_trainer.Controls
                     noteVisual.CornerRadius);
 
             NoteMarker.Background =
-                noteVisual.IsHit
-                    ? Brushes.LimeGreen
-                    : Brushes.DeepSkyBlue;
+                noteVisual.EvaluationState switch
+                {
+                    Models.NoteEvaluationState.Correct =>
+                        Brushes.LimeGreen,
+                    Models.NoteEvaluationState.Almost =>
+                        Brushes.Gold,
+                    Models.NoteEvaluationState.Wrong =>
+                        Brushes.OrangeRed,
+                    _ => Brushes.DeepSkyBlue
+                };
 
             Opacity =
                 noteVisual.Opacity;

@@ -187,7 +187,10 @@ namespace tab_trainer.Rendering
                 CornerRadius = 12,
                 StringNumber = note.StringNumber,
                 Fret = note.Fret,
-                IsHit = x <= PlayLineX
+                EvaluationState =
+                    x <= PlayLineX
+                        ? note.EvaluationState
+                        : NoteEvaluationState.Upcoming
             };
         }
     }

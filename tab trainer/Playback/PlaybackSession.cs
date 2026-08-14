@@ -17,7 +17,8 @@ namespace tab_trainer.Playback
             PlaybackState.Idle;
 
         public bool IsRunning =>
-            State == PlaybackState.Playing;
+            State == PlaybackState.Playing ||
+            State == PlaybackState.Paused;
 
         public double CurrentTimeSeconds =>
             _playbackClock.Elapsed.TotalSeconds;
@@ -32,6 +33,28 @@ namespace tab_trainer.Playback
         {
             State = PlaybackState.Idle;
             _playbackClock.Stop();
+        }
+
+        public void Pause()
+        {
+            if (State != PlaybackState.Playing)
+            {
+                return;
+            }
+
+            _playbackClock.Stop();
+            State = PlaybackState.Paused;
+        }
+
+        public void Resume()
+        {
+            if (State != PlaybackState.Paused)
+            {
+                return;
+            }
+
+            _playbackClock.Start();
+            State = PlaybackState.Playing;
         }
 
         public void Complete()

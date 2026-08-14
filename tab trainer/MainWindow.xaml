@@ -115,6 +115,33 @@
                 Value="Hand"/>
         </Style>
 
+        <Style
+            x:Key="PracticeModeToggleStyle"
+            TargetType="ToggleButton">
+
+            <Setter Property="MinWidth" Value="124"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Margin" Value="14,0,4,0"/>
+            <Setter Property="Padding" Value="12,4"/>
+            <Setter Property="Background" Value="#2D323B"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#555B66"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#3A414D"/>
+                </Trigger>
+
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Background" Value="#245D43"/>
+                    <Setter Property="BorderBrush" Value="#61D68A"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
     </Window.Resources>
 
     <Grid>
@@ -320,6 +347,14 @@
                         ToolTip="Stop playback"
                         Style="{StaticResource TransportButtonStyle}"
                         Click="StopButton_Click"/>
+
+                    <ToggleButton
+                        x:Name="PracticeModeToggle"
+                        Content="Practice Mode"
+                        ToolTip="Pause at each isolated note until you play the correct pitch"
+                        Style="{StaticResource PracticeModeToggleStyle}"
+                        Checked="PracticeModeToggle_Checked"
+                        Unchecked="PracticeModeToggle_Unchecked"/>
 
                     <Button
                         Content="▶"

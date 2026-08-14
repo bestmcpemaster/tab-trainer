@@ -24,6 +24,7 @@ namespace tab_trainer.Services
 
         private int? _lastEmittedMidiNote;
         private DateTime _lastEmissionTime;
+        private bool _hasReportedDetection;
 
         private bool _isRunning;
         private bool _isDisposed;
@@ -134,6 +135,8 @@ namespace tab_trainer.Services
                 !frame.HasNotes)
             {
                 ResetCandidate();
+                ReportDetectionInterrupted(
+                    frame.Timestamp);
                 return;
             }
 
@@ -144,6 +147,8 @@ namespace tab_trainer.Services
                     detectedNote))
             {
                 ResetCandidate();
+                ReportDetectionInterrupted(
+                    frame.Timestamp);
                 return;
             }
 
@@ -187,6 +192,8 @@ namespace tab_trainer.Services
             _lastEmissionTime =
                 now;
 
+            _hasReportedDetection = true;
+
             DetectionFrame filteredFrame =
                 new()
                 {
@@ -203,6 +210,24 @@ namespace tab_trainer.Services
             DetectionAvailable?.Invoke(
                 this,
                 filteredFrame);
+        }
+
+        private void ReportDetectionInterrupted(
+            DateTime timestamp)
+        {
+            if (!_hasReportedDetection)
+            {
+                return;
+            }
+
+            _hasReportedDetection = false;
+
+            DetectionAvailable?.Invoke(
+                this,
+                new DetectionFrame
+                {
+                    Timestamp = timestamp
+                });
         }
 
         private bool PassesQualityChecks(
@@ -355,6 +380,8 @@ namespace tab_trainer.Services
 
             _lastEmissionTime =
                 DateTime.MinValue;
+
+            _hasReportedDetection = false;
         }
 
         private void ThrowIfDisposed()

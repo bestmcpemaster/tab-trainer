@@ -20,6 +20,14 @@ namespace tab_trainer
         private readonly ChordPresenter _chordPresenter;
         private readonly AudioInputService _audioInputService;
         private readonly AudioInputMenuPresenter _audioInputMenuPresenter;
+        private readonly DetectionFilterService
+            _performanceDetectionService;
+        private readonly PerformanceEvaluator
+            _performanceEvaluator = new();
+        private readonly PracticeModeController
+            _practiceModeController = new();
+
+        private bool _isPerformanceInputRunning;
 
         public MainWindow()
         {
@@ -27,6 +35,17 @@ namespace tab_trainer
 
             _audioInputService =
                 new AudioInputService();
+
+            YinNoteDetectionService performancePitchDetection =
+                new(
+                    _audioInputService);
+
+            _performanceDetectionService =
+                new DetectionFilterService(
+                    performancePitchDetection);
+
+            _performanceDetectionService.DetectionAvailable +=
+                PerformanceDetectionService_DetectionAvailable;
 
             _audioInputMenuPresenter =
                 new AudioInputMenuPresenter(
@@ -99,11 +118,24 @@ namespace tab_trainer
             }
 
             Highway.ResetNote();
+
+            _performanceEvaluator.Reset(
+                _playbackSession.Timeline);
+
+            _practiceModeController.Reset(
+                Highway.GetSongPlaybackTime(0.0));
+
+            bool isEvaluationActive =
+                StartPerformanceInput();
+
             _playbackSession.Start();
 
             UpdateStatus(
-                "Playback started",
-                StatusKind.Listening);
+                GetPlaybackStartedMessage(
+                    isEvaluationActive),
+                isEvaluationActive
+                    ? StatusKind.Listening
+                    : StatusKind.Warning);
         }
 
         private void StopButton_Click(
@@ -111,6 +143,10 @@ namespace tab_trainer
             RoutedEventArgs e)
         {
             _playbackSession.Stop();
+            StopPerformanceInput();
+
+            _practiceModeController.Reset(
+                Highway.GetSongPlaybackTime(0.0));
 
             UpdateStatus(
                 "Playback stopped",
@@ -122,6 +158,14 @@ namespace tab_trainer
             RoutedEventArgs e)
         {
             _playbackSession.Stop();
+            StopPerformanceInput();
+
+            _performanceEvaluator.Reset(
+                _playbackSession.Timeline);
+
+            _practiceModeController.Reset(
+                Highway.GetSongPlaybackTime(0.0));
+
             Highway.ResetNote();
 
             UpdateStatus(
@@ -133,9 +177,52 @@ namespace tab_trainer
             object? sender,
             EventArgs e)
         {
+            double playbackTimeSeconds =
+                _playbackSession.CurrentTimeSeconds;
+
+            if (_isPerformanceInputRunning)
+            {
+                _performanceEvaluator.MarkReachedNotes(
+                    _playbackSession.Timeline,
+                    Highway.GetSongPlaybackTime(
+                        playbackTimeSeconds));
+            }
+
+            double songTimeSeconds =
+                Highway.GetSongPlaybackTime(
+                    playbackTimeSeconds);
+
+            bool shouldPracticeWait =
+                _isPerformanceInputRunning &&
+                _practiceModeController.ShouldWait(
+                    _playbackSession.Timeline,
+                    songTimeSeconds);
+
+            if (shouldPracticeWait)
+            {
+                _playbackSession.Pause();
+            }
+
             bool noteDisplayed =
                 Highway.UpdatePlaybackFrame(
-                    _playbackSession.CurrentTimeSeconds);
+                    playbackTimeSeconds);
+
+            if (shouldPracticeWait)
+            {
+                SongNote? waitingNote =
+                    _practiceModeController.WaitingNote;
+
+                if (waitingNote is not null)
+                {
+                    UpdateStatus(
+                        $"Practice Mode — play string " +
+                        $"{waitingNote.StringNumber}, " +
+                        $"fret {waitingNote.Fret}",
+                        StatusKind.Listening);
+                }
+
+                return;
+            }
 
             if (noteDisplayed)
             {
@@ -143,6 +230,10 @@ namespace tab_trainer
             }
 
             _playbackSession.Complete();
+            StopPerformanceInput();
+
+            _practiceModeController.Reset(
+                Highway.GetSongPlaybackTime(0.0));
 
             UpdateStatus(
                 "Reached the end of the imported notes",
@@ -165,6 +256,19 @@ namespace tab_trainer
             object sender,
             RoutedEventArgs e)
         {
+            if (_playbackSession.IsRunning)
+            {
+                _playbackSession.Stop();
+                StopPerformanceInput();
+
+                _practiceModeController.Reset(
+                    Highway.GetSongPlaybackTime(0.0));
+
+                UpdateStatus(
+                    "Playback stopped for the tuner",
+                    StatusKind.Information);
+            }
+
             int deviceNumber =
                 _audioInputMenuPresenter
                     .SelectedDeviceNumber;
@@ -233,6 +337,12 @@ namespace tab_trainer
 
                 Highway.LoadSong(song);
 
+                _performanceEvaluator.Reset(
+                    _playbackSession.Timeline);
+
+                _practiceModeController.Reset(
+                    Highway.GetSongPlaybackTime(0.0));
+
                 if (!Highway.HasPlayableNotes)
                 {
                     UpdateStatus(
@@ -286,6 +396,41 @@ namespace tab_trainer
                 MessageBoxImage.Information);
         }
 
+        private void PracticeModeToggle_Checked(
+            object sender,
+            RoutedEventArgs e)
+        {
+            double activationSongTime =
+                Highway.GetSongPlaybackTime(
+                    _playbackSession.IsRunning
+                        ? _playbackSession.CurrentTimeSeconds
+                        : 0.0);
+
+            _practiceModeController.Enable(
+                activationSongTime);
+
+            UpdateStatus(
+                "Practice Mode enabled",
+                StatusKind.Information);
+        }
+
+        private void PracticeModeToggle_Unchecked(
+            object sender,
+            RoutedEventArgs e)
+        {
+            _practiceModeController.Disable();
+
+            if (_playbackSession.State ==
+                PlaybackState.Paused)
+            {
+                _playbackSession.Resume();
+            }
+
+            UpdateStatus(
+                "Practice Mode disabled",
+                StatusKind.Information);
+        }
+
         private void UpdateStatus(
             string message,
             StatusKind kind)
@@ -304,6 +449,114 @@ namespace tab_trainer
             };
         }
 
+        private bool StartPerformanceInput()
+        {
+            int deviceNumber =
+                _audioInputMenuPresenter
+                    .SelectedDeviceNumber;
+
+            if (deviceNumber < 0)
+            {
+                _audioInputMenuPresenter.RefreshDevices();
+
+                deviceNumber =
+                    _audioInputMenuPresenter
+                        .SelectedDeviceNumber;
+            }
+
+            if (deviceNumber < 0)
+            {
+                return false;
+            }
+
+            try
+            {
+                _performanceDetectionService.Start();
+                _audioInputService.Start(deviceNumber);
+                _isPerformanceInputRunning = true;
+
+                return true;
+            }
+            catch
+            {
+                StopPerformanceInput();
+                return false;
+            }
+        }
+
+        private string GetPlaybackStartedMessage(
+            bool isEvaluationActive)
+        {
+            if (!isEvaluationActive)
+            {
+                return _practiceModeController.IsEnabled
+                    ? "Playback started — Practice Mode needs an input device"
+                    : "Playback started without input evaluation";
+            }
+
+            return _practiceModeController.IsEnabled
+                ? "Practice Mode started — play each note at the line"
+                : "Playback started — listening for your guitar";
+        }
+
+        private void StopPerformanceInput()
+        {
+            _isPerformanceInputRunning = false;
+
+            _audioInputService.Stop();
+            _performanceDetectionService.Stop();
+        }
+
+        private void PerformanceDetectionService_DetectionAvailable(
+            object? sender,
+            DetectionFrame frame)
+        {
+            Dispatcher.BeginInvoke(
+                new Action(
+                    () =>
+                    {
+                        if (!_isPerformanceInputRunning ||
+                            !_playbackSession.IsRunning)
+                        {
+                            return;
+                        }
+
+                        if (!frame.HasNotes)
+                        {
+                            _performanceEvaluator
+                                .ObserveNoDetection();
+
+                            return;
+                        }
+
+                        DetectedNote detectedNote =
+                            frame.Notes[0];
+
+                        double songTimeSeconds =
+                            Highway.GetSongPlaybackTime(
+                                _playbackSession
+                                    .CurrentTimeSeconds);
+
+                        _performanceEvaluator
+                            .EvaluateDetection(
+                                _playbackSession.Timeline,
+                                detectedNote,
+                                songTimeSeconds);
+
+                        if (_playbackSession.State ==
+                                PlaybackState.Paused &&
+                            _practiceModeController
+                                .TryCompleteWaitingNote())
+                        {
+                            _playbackSession.Resume();
+
+                            UpdateStatus(
+                                "Correct — continuing Practice Mode",
+                                StatusKind.Success);
+                        }
+                    }));
+        }
+
         private void MainWindow_Closed(
             object? sender,
             EventArgs e)
@@ -311,6 +564,12 @@ namespace tab_trainer
             CompositionTarget.Rendering -= OnRendering;
 
             _playbackSession.Stop();
+            StopPerformanceInput();
+
+            _performanceDetectionService.DetectionAvailable -=
+                PerformanceDetectionService_DetectionAvailable;
+
+            _performanceDetectionService.Dispose();
             _audioInputService.Dispose();
         }
 

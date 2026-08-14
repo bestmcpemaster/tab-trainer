@@ -236,7 +236,12 @@ namespace tab_trainer.Services
 
             return new SongNote
             {
+                // AlphaTab numbers six-string guitar strings from the
+                // lowest-pitched string upward. Tab Trainer uses the
+                // conventional guitar numbering where string 1 is the
+                // highest-pitched string, so reverse the imported value.
                 StringNumber =
+                    7 -
                     (int)Math.Round(alphaTabNote.String),
 
                 Fret =

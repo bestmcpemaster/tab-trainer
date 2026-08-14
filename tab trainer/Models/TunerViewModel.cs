@@ -15,6 +15,7 @@ namespace tab_trainer.ViewModels
     {
         private const double InTuneToleranceCents = 5.0;
         private const double InTuneExitToleranceCents = 8.0;
+        private const int RequiredCorrectPlucks = 3;
 
         private readonly INoteDetectionService _noteDetectionService;
         private readonly AudioInputService _audioInputService;
@@ -33,7 +34,8 @@ namespace tab_trainer.ViewModels
         private TuningPreset _selectedTuningPreset =
             TuningPresetLibrary.Standard;
         private int _selectedString = 6;
-        private DetectedNote? _lastDetectedNote;
+        private int _correctPluckCount;
+        private bool _isCurrentPluckCounted;
         private bool _isDisposed;
 
         public TunerViewModel(
@@ -317,13 +319,12 @@ namespace tab_trainer.ViewModels
         {
             if (!frame.HasNotes)
             {
+                CompleteCurrentPluck();
                 return;
             }
 
             DetectedNote note =
                 frame.Notes[0];
-
-            _lastDetectedNote = note;
 
             ApplyDetectedNote(note);
         }
@@ -377,14 +378,26 @@ namespace tab_trainer.ViewModels
                     : absoluteTargetCents <=
                         InTuneToleranceCents;
 
-            TuningStatus =
-                GetTuningStatus(
-                    targetCentsOffset,
-                    IsInTune);
+            if (IsInTune)
+            {
+                RegisterCorrectPluck();
+
+                TuningStatus =
+                    $"In Tune — {_correctPluckCount} of " +
+                    $"{RequiredCorrectPlucks}";
+            }
+            else
+            {
+                TuningStatus =
+                    GetTuningStatus(
+                        targetCentsOffset);
+            }
         }
 
         private void UpdateTarget()
         {
+            ResetTuningSequence();
+
             TuningString targetString =
                 GetSelectedTuningString();
 
@@ -394,20 +407,77 @@ namespace tab_trainer.ViewModels
             TargetFrequencyText =
                 $"{targetString.Frequency:F2} Hz";
 
-            if (_lastDetectedNote is not null)
+            ClearTuningFeedback(
+                $"Play string {SelectedString}");
+        }
+
+        private void RegisterCorrectPluck()
+        {
+            if (_isCurrentPluckCounted)
             {
-                ApplyDetectedNote(
-                    _lastDetectedNote);
+                return;
+            }
+
+            _isCurrentPluckCounted = true;
+            _correctPluckCount =
+                Math.Min(
+                    RequiredCorrectPlucks,
+                    _correctPluckCount + 1);
+        }
+
+        private void CompleteCurrentPluck()
+        {
+            if (!_isCurrentPluckCounted)
+            {
+                ClearTuningFeedback(
+                    GetPlayPrompt());
+                return;
+            }
+
+            _isCurrentPluckCounted = false;
+
+            if (_correctPluckCount >=
+                RequiredCorrectPlucks)
+            {
+                SelectedString =
+                    SelectedString == 1
+                        ? 6
+                        : SelectedString - 1;
 
                 return;
             }
 
+            ClearTuningFeedback(
+                GetPlayPrompt());
+        }
+
+        private string GetPlayPrompt()
+        {
+            if (_correctPluckCount == 0)
+            {
+                return $"Play string {SelectedString}";
+            }
+
+            return
+                $"Play string {SelectedString} again — " +
+                $"{_correctPluckCount} of " +
+                $"{RequiredCorrectPlucks} confirmed";
+        }
+
+        private void ClearTuningFeedback(
+            string status)
+        {
             HasTuningFeedback = false;
             IsInTune = false;
             CentsOffset = 0.0;
             CentsText = "-- cents";
-            TuningStatus =
-                $"Play string {SelectedString}";
+            TuningStatus = status;
+        }
+
+        private void ResetTuningSequence()
+        {
+            _correctPluckCount = 0;
+            _isCurrentPluckCounted = false;
         }
 
         private TuningString GetSelectedTuningString()
@@ -428,14 +498,8 @@ namespace tab_trainer.ViewModels
         }
 
         private static string GetTuningStatus(
-            double centsOff,
-            bool isInTune)
+            double centsOff)
         {
-            if (isInTune)
-            {
-                return "In Tune";
-            }
-
             if (centsOff < 0)
             {
                 return "Tune Up";

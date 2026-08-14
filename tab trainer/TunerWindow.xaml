@@ -339,7 +339,7 @@
                                                AutomationProperties.Name="Six-string guitar headstock"/>
 
                     <TextBlock Grid.Row="2"
-                               Text="Click a tuning peg to select its target string."
+                               Text="Tune each string three separate times to advance automatically. Click a peg to choose a target."
                                Foreground="{StaticResource MutedTextBrush}"
                                TextAlignment="Center"
                                TextWrapping="Wrap"/>

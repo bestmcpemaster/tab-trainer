@@ -54,6 +54,33 @@ namespace tab_trainer.Controls
                    GetLeadInSeconds();
         }
 
+        public double GetPlaybackTime(
+            double songTimeSeconds)
+        {
+            return Math.Max(
+                0.0,
+                songTimeSeconds +
+                GetLeadInSeconds());
+        }
+
+        public void SeekToSongTime(
+            double songTimeSeconds)
+        {
+            PlaybackTimeline playbackTimeline =
+                _playbackTimeline ??
+                throw new InvalidOperationException(
+                    "A PlaybackTimeline must be assigned " +
+                    "before seeking playback.");
+
+            playbackTimeline.Seek(
+                songTimeSeconds -
+                FeedbackDurationSeconds);
+
+            UpdatePlaybackFrame(
+                GetPlaybackTime(
+                    songTimeSeconds));
+        }
+
         public void LoadSong(
             Song song)
         {
@@ -127,7 +154,13 @@ namespace tab_trainer.Controls
             HideUnusedNoteControls(
                 noteVisuals.Count);
 
-            if (playbackTimeline.HasFinished)
+            bool hasReachedPlaybackEnd =
+                visualPlaybackTimeSeconds >=
+                playbackTimeline.DurationSeconds +
+                FeedbackDurationSeconds;
+
+            if (playbackTimeline.HasFinished &&
+                hasReachedPlaybackEnd)
             {
                 HideAllNoteControls();
 

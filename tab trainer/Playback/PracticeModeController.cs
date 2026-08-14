@@ -5,8 +5,9 @@ using tab_trainer.Models;
 namespace tab_trainer.Playback
 {
     /// <summary>
-    /// Owns Practice Mode's wait-for-the-correct-note policy.
-    /// Simultaneous notes are skipped while detection is monophonic.
+    /// Owns Practice Mode's wait-for-the-correct-note-or-chord policy.
+    /// A simultaneous group is complete only when every expected pitch is
+    /// correct.
     /// </summary>
     public sealed class PracticeModeController
     {
@@ -16,10 +17,33 @@ namespace tab_trainer.Playback
         private int _nextNoteIndex;
         private int _waitingGroupEndIndex;
         private double _activationSongTimeSeconds;
+        private IReadOnlyList<SongNote> _waitingNotes =
+            Array.Empty<SongNote>();
 
         public bool IsEnabled { get; private set; }
 
-        public SongNote? WaitingNote { get; private set; }
+        public IReadOnlyList<SongNote> WaitingNotes =>
+            _waitingNotes;
+
+        public SongNote? WaitingNote
+        {
+            get
+            {
+                foreach (SongNote note in
+                         _waitingNotes)
+                {
+                    if (note.EvaluationState !=
+                        NoteEvaluationState.Correct)
+                    {
+                        return note;
+                    }
+                }
+
+                return _waitingNotes.Count > 0
+                    ? _waitingNotes[0]
+                    : null;
+            }
+        }
 
         public void Enable(
             double activationSongTimeSeconds)
@@ -33,7 +57,8 @@ namespace tab_trainer.Playback
         public void Disable()
         {
             IsEnabled = false;
-            WaitingNote = null;
+            _waitingNotes =
+                Array.Empty<SongNote>();
             _waitingGroupEndIndex = 0;
         }
 
@@ -44,7 +69,8 @@ namespace tab_trainer.Playback
             _waitingGroupEndIndex = 0;
             _activationSongTimeSeconds =
                 activationSongTimeSeconds;
-            WaitingNote = null;
+            _waitingNotes =
+                Array.Empty<SongNote>();
         }
 
         public bool ShouldWait(
@@ -59,10 +85,10 @@ namespace tab_trainer.Playback
                 return false;
             }
 
-            if (WaitingNote is not null)
+            if (_waitingNotes.Count > 0)
             {
-                return WaitingNote.EvaluationState !=
-                       NoteEvaluationState.Correct;
+                return !AreAllCorrect(
+                    _waitingNotes);
             }
 
             IReadOnlyList<SongNote> notes =
@@ -95,27 +121,25 @@ namespace tab_trainer.Playback
                     return false;
                 }
 
-                bool isIsolatedNote =
-                    groupEndIndex -
-                    groupStartIndex == 1;
+                List<SongNote> groupNotes =
+                    new();
 
-                if (!isIsolatedNote)
+                for (int noteIndex = groupStartIndex;
+                     noteIndex < groupEndIndex;
+                     noteIndex++)
+                {
+                    groupNotes.Add(
+                        notes[noteIndex]);
+                }
+
+                if (AreAllCorrect(
+                        groupNotes))
                 {
                     _nextNoteIndex = groupEndIndex;
                     continue;
                 }
 
-                SongNote note =
-                    notes[groupStartIndex];
-
-                if (note.EvaluationState ==
-                    NoteEvaluationState.Correct)
-                {
-                    _nextNoteIndex = groupEndIndex;
-                    continue;
-                }
-
-                WaitingNote = note;
+                _waitingNotes = groupNotes;
                 _waitingGroupEndIndex =
                     groupEndIndex;
 
@@ -127,16 +151,33 @@ namespace tab_trainer.Playback
 
         public bool TryCompleteWaitingNote()
         {
-            if (WaitingNote?.EvaluationState !=
-                NoteEvaluationState.Correct)
+            if (_waitingNotes.Count == 0 ||
+                !AreAllCorrect(
+                    _waitingNotes))
             {
                 return false;
             }
 
-            WaitingNote = null;
+            _waitingNotes =
+                Array.Empty<SongNote>();
             _nextNoteIndex =
                 _waitingGroupEndIndex;
             _waitingGroupEndIndex = 0;
+
+            return true;
+        }
+
+        private static bool AreAllCorrect(
+            IReadOnlyList<SongNote> notes)
+        {
+            foreach (SongNote note in notes)
+            {
+                if (note.EvaluationState !=
+                    NoteEvaluationState.Correct)
+                {
+                    return false;
+                }
+            }
 
             return true;
         }

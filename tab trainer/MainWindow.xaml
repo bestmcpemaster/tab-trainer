@@ -6,7 +6,7 @@
         Width="1200"
         Height="700"
         MinWidth="900"
-        MinHeight="560"
+        MinHeight="680"
         Background="#15171C"
         WindowStartupLocation="CenterScreen">
 
@@ -142,6 +142,33 @@
             </Style.Triggers>
         </Style>
 
+        <Style
+            x:Key="LoopToggleStyle"
+            TargetType="ToggleButton">
+
+            <Setter Property="MinWidth" Value="84"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Margin" Value="10,0,4,0"/>
+            <Setter Property="Padding" Value="12,4"/>
+            <Setter Property="Background" Value="#2D323B"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#555B66"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#3A414D"/>
+                </Trigger>
+
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Background" Value="#6B252A"/>
+                    <Setter Property="BorderBrush" Value="#FF5A5F"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
     </Window.Resources>
 
     <Grid>
@@ -228,6 +255,16 @@
         Grid.ColumnSpan="2"
         HorizontalAlignment="Stretch"
         VerticalAlignment="Bottom"/>
+
+            <controls:TabTimelineControl
+                x:Name="TabTimeline"
+                Grid.Column="1"
+                Height="136"
+                Margin="10,8,12,0"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Top"
+                IsEnabled="False"
+                Panel.ZIndex="150"/>
 
             <!--
         Responsive chord HUD.
@@ -331,10 +368,10 @@
                         Click="RestartButton_Click"/>
 
                     <Button
-                        Content="◀"
-                        ToolTip="Previous section — coming later"
+                        Content="◀ 5s"
+                        ToolTip="Seek backward five seconds"
                         Style="{StaticResource TransportButtonStyle}"
-                        IsEnabled="False"/>
+                        Click="SeekBackwardButton_Click"/>
 
                     <Button
                         Content="▶ Play"
@@ -351,33 +388,37 @@
                     <ToggleButton
                         x:Name="PracticeModeToggle"
                         Content="Practice Mode"
-                        ToolTip="Pause at each isolated note until you play the correct pitch"
+                        ToolTip="Pause at each note or chord until every pitch is correct"
                         Style="{StaticResource PracticeModeToggleStyle}"
                         Checked="PracticeModeToggle_Checked"
                         Unchecked="PracticeModeToggle_Unchecked"/>
 
                     <Button
-                        Content="▶"
-                        ToolTip="Next section — coming later"
+                        Content="5s ▶"
+                        ToolTip="Seek forward five seconds"
                         Style="{StaticResource TransportButtonStyle}"
-                        IsEnabled="False"/>
+                        Click="SeekForwardButton_Click"/>
 
                     <Button
-                        Content="▶|"
-                        ToolTip="Jump to end — coming later"
+                        Content="A"
+                        ToolTip="Set the red loop start at the green playhead"
                         Style="{StaticResource TransportButtonStyle}"
-                        IsEnabled="False"/>
+                        Click="SetLoopStartButton_Click"/>
+
+                    <Button
+                        Content="B"
+                        ToolTip="Set the red loop end at the green playhead"
+                        Style="{StaticResource TransportButtonStyle}"
+                        Click="SetLoopEndButton_Click"/>
 
                     <ToggleButton
+                        x:Name="LoopToggle"
                         Content="Loop"
-                        MinWidth="76"
-                        Height="38"
-                        Margin="14,0,4,0"
-                        Padding="12,4"
-                        FontSize="14"
-                        FontWeight="SemiBold"
-                        ToolTip="Loop playback — coming later"
-                        IsEnabled="False"/>
+                        ToolTip="Repeat the section between the red lines"
+                        Style="{StaticResource LoopToggleStyle}"
+                        IsEnabled="False"
+                        Checked="LoopToggle_Checked"
+                        Unchecked="LoopToggle_Unchecked"/>
 
                 </StackPanel>
 

@@ -1,5 +1,6 @@
 ﻿using Microsoft.Win32;
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using tab_trainer.Data;
@@ -26,6 +27,8 @@ namespace tab_trainer
             _performanceEvaluator = new();
         private readonly PracticeModeController
             _practiceModeController = new();
+        private readonly PlaybackLoopController
+            _playbackLoopController = new();
 
         private bool _isPerformanceInputRunning;
 
@@ -36,13 +39,21 @@ namespace tab_trainer
             _audioInputService =
                 new AudioInputService();
 
-            YinNoteDetectionService performancePitchDetection =
+            PolyphonicGuitarDetectionService performancePitchDetection =
                 new(
                     _audioInputService);
 
             _performanceDetectionService =
                 new DetectionFilterService(
-                    performancePitchDetection);
+                    performancePitchDetection)
+                {
+                    // Stabilize each pitch separately so changing chord sets
+                    // can build through a strum while one-frame slide noise
+                    // is rejected before it reaches scoring.
+                    StabilizeNotesIndependently = true,
+                    RequiredStableFrames = 3,
+                    MaximumStableCentsRange = 18.0
+                };
 
             _performanceDetectionService.DetectionAvailable +=
                 PerformanceDetectionService_DetectionAvailable;
@@ -57,6 +68,15 @@ namespace tab_trainer
 
             Highway.SetPlaybackTimeline(
                 _playbackSession.Timeline);
+
+            TabTimeline.SeekRequested +=
+                TabTimeline_SeekRequested;
+
+            TabTimeline.LoopStartRequested +=
+                TabTimeline_LoopStartRequested;
+
+            TabTimeline.LoopEndRequested +=
+                TabTimeline_LoopEndRequested;
 
             _chordPresenter = new ChordPresenter(
                 ChordsMenu,
@@ -117,13 +137,25 @@ namespace tab_trainer
                 return;
             }
 
+            double activationSongTime =
+                GetCurrentSongTime();
+
+            if (activationSongTime >=
+                _playbackSession.Timeline
+                    .DurationSeconds - 0.001)
+            {
+                _playbackSession.Reset();
+                activationSongTime = 0.0;
+                TabTimeline.SetCurrentTime(0.0);
+            }
+
             Highway.ResetNote();
 
             _performanceEvaluator.Reset(
                 _playbackSession.Timeline);
 
             _practiceModeController.Reset(
-                Highway.GetSongPlaybackTime(0.0));
+                activationSongTime);
 
             bool isEvaluationActive =
                 StartPerformanceInput();
@@ -146,7 +178,7 @@ namespace tab_trainer
             StopPerformanceInput();
 
             _practiceModeController.Reset(
-                Highway.GetSongPlaybackTime(0.0));
+                GetCurrentSongTime());
 
             UpdateStatus(
                 "Playback stopped",
@@ -157,16 +189,17 @@ namespace tab_trainer
             object sender,
             RoutedEventArgs e)
         {
-            _playbackSession.Stop();
+            _playbackSession.Reset();
             StopPerformanceInput();
 
             _performanceEvaluator.Reset(
                 _playbackSession.Timeline);
 
             _practiceModeController.Reset(
-                Highway.GetSongPlaybackTime(0.0));
+                0.0);
 
             Highway.ResetNote();
+            TabTimeline.SetCurrentTime(0.0);
 
             UpdateStatus(
                 "Returned to the beginning",
@@ -180,17 +213,31 @@ namespace tab_trainer
             double playbackTimeSeconds =
                 _playbackSession.CurrentTimeSeconds;
 
+            double songTimeSeconds =
+                Highway.GetSongPlaybackTime(
+                    playbackTimeSeconds);
+
+            if (_playbackLoopController
+                .TryGetLoopDestination(
+                    songTimeSeconds,
+                    out double loopDestination))
+            {
+                SeekToSongTime(
+                    loopDestination,
+                    announce: false);
+
+                return;
+            }
+
+            TabTimeline.SetCurrentTime(
+                songTimeSeconds);
+
             if (_isPerformanceInputRunning)
             {
                 _performanceEvaluator.MarkReachedNotes(
                     _playbackSession.Timeline,
-                    Highway.GetSongPlaybackTime(
-                        playbackTimeSeconds));
+                    songTimeSeconds);
             }
-
-            double songTimeSeconds =
-                Highway.GetSongPlaybackTime(
-                    playbackTimeSeconds);
 
             bool shouldPracticeWait =
                 _isPerformanceInputRunning &&
@@ -209,17 +256,7 @@ namespace tab_trainer
 
             if (shouldPracticeWait)
             {
-                SongNote? waitingNote =
-                    _practiceModeController.WaitingNote;
-
-                if (waitingNote is not null)
-                {
-                    UpdateStatus(
-                        $"Practice Mode — play string " +
-                        $"{waitingNote.StringNumber}, " +
-                        $"fret {waitingNote.Fret}",
-                        StatusKind.Listening);
-                }
+                UpdatePracticeWaitStatus();
 
                 return;
             }
@@ -233,7 +270,11 @@ namespace tab_trainer
             StopPerformanceInput();
 
             _practiceModeController.Reset(
-                Highway.GetSongPlaybackTime(0.0));
+                0.0);
+
+            TabTimeline.SetCurrentTime(
+                _playbackSession.Timeline
+                    .DurationSeconds);
 
             UpdateStatus(
                 "Reached the end of the imported notes",
@@ -337,11 +378,31 @@ namespace tab_trainer
 
                 Highway.LoadSong(song);
 
+                _playbackSession.Reset();
+                StopPerformanceInput();
+
                 _performanceEvaluator.Reset(
                     _playbackSession.Timeline);
 
                 _practiceModeController.Reset(
-                    Highway.GetSongPlaybackTime(0.0));
+                    0.0);
+
+                _playbackLoopController.LoadSong(
+                    _playbackSession.Timeline
+                        .DurationSeconds);
+
+                TabTimeline.LoadTimeline(
+                    _playbackSession.Timeline);
+
+                TabTimeline.IsEnabled =
+                    Highway.HasPlayableNotes;
+
+                LoopToggle.IsEnabled =
+                    Highway.HasPlayableNotes;
+
+                LoopToggle.IsChecked = false;
+
+                UpdateLoopPresentation();
 
                 if (!Highway.HasPlayableNotes)
                 {
@@ -401,10 +462,7 @@ namespace tab_trainer
             RoutedEventArgs e)
         {
             double activationSongTime =
-                Highway.GetSongPlaybackTime(
-                    _playbackSession.IsRunning
-                        ? _playbackSession.CurrentTimeSeconds
-                        : 0.0);
+                GetCurrentSongTime();
 
             _practiceModeController.Enable(
                 activationSongTime);
@@ -429,6 +487,220 @@ namespace tab_trainer
             UpdateStatus(
                 "Practice Mode disabled",
                 StatusKind.Information);
+        }
+
+        private void SeekBackwardButton_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            SeekToSongTime(
+                GetCurrentSongTime() - 5.0,
+                announce: true);
+        }
+
+        private void SeekForwardButton_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            SeekToSongTime(
+                GetCurrentSongTime() + 5.0,
+                announce: true);
+        }
+
+        private void SetLoopStartButton_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            SetLoopStart(
+                GetCurrentSongTime());
+        }
+
+        private void SetLoopEndButton_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            SetLoopEnd(
+                GetCurrentSongTime());
+        }
+
+        private void LoopToggle_Checked(
+            object sender,
+            RoutedEventArgs e)
+        {
+            _playbackLoopController.SetEnabled(
+                true);
+
+            if (!_playbackLoopController.IsEnabled)
+            {
+                LoopToggle.IsChecked = false;
+                return;
+            }
+
+            UpdateLoopPresentation();
+
+            UpdateStatus(
+                "Loop enabled",
+                StatusKind.Information);
+        }
+
+        private void LoopToggle_Unchecked(
+            object sender,
+            RoutedEventArgs e)
+        {
+            _playbackLoopController.SetEnabled(
+                false);
+
+            UpdateLoopPresentation();
+
+            UpdateStatus(
+                "Loop disabled",
+                StatusKind.Information);
+        }
+
+        private void TabTimeline_SeekRequested(
+            double songTimeSeconds)
+        {
+            SeekToSongTime(
+                songTimeSeconds,
+                announce: false);
+        }
+
+        private void TabTimeline_LoopStartRequested(
+            double songTimeSeconds)
+        {
+            SetLoopStart(
+                songTimeSeconds);
+        }
+
+        private void TabTimeline_LoopEndRequested(
+            double songTimeSeconds)
+        {
+            SetLoopEnd(
+                songTimeSeconds);
+        }
+
+        private void SetLoopStart(
+            double songTimeSeconds)
+        {
+            if (!Highway.HasPlayableNotes)
+            {
+                return;
+            }
+
+            _playbackLoopController.SetStart(
+                songTimeSeconds);
+
+            UpdateLoopPresentation();
+
+            UpdateStatus(
+                $"Loop start set to " +
+                $"{FormatPlaybackTime(_playbackLoopController.StartTimeSeconds)}",
+                StatusKind.Information);
+        }
+
+        private void SetLoopEnd(
+            double songTimeSeconds)
+        {
+            if (!Highway.HasPlayableNotes)
+            {
+                return;
+            }
+
+            _playbackLoopController.SetEnd(
+                songTimeSeconds);
+
+            UpdateLoopPresentation();
+
+            UpdateStatus(
+                $"Loop end set to " +
+                $"{FormatPlaybackTime(_playbackLoopController.EndTimeSeconds)}",
+                StatusKind.Information);
+        }
+
+        private void SeekToSongTime(
+            double requestedSongTimeSeconds,
+            bool announce)
+        {
+            if (!Highway.HasPlayableNotes)
+            {
+                return;
+            }
+
+            double songDurationSeconds =
+                _playbackSession.Timeline
+                    .DurationSeconds;
+
+            double songTimeSeconds =
+                Math.Clamp(
+                    requestedSongTimeSeconds,
+                    0.0,
+                    songDurationSeconds);
+
+            _playbackSession.Seek(
+                Highway.GetPlaybackTime(
+                    songTimeSeconds));
+
+            Highway.SeekToSongTime(
+                songTimeSeconds);
+
+            _performanceEvaluator.Reset(
+                _playbackSession.Timeline);
+
+            _practiceModeController.Reset(
+                songTimeSeconds);
+
+            TabTimeline.SetCurrentTime(
+                songTimeSeconds);
+
+            if (_playbackSession.State ==
+                PlaybackState.Paused)
+            {
+                _playbackSession.Resume();
+            }
+
+            if (announce)
+            {
+                UpdateStatus(
+                    $"Moved to " +
+                    $"{FormatPlaybackTime(songTimeSeconds)}",
+                    StatusKind.Information);
+            }
+        }
+
+        private double GetCurrentSongTime()
+        {
+            return Math.Clamp(
+                Highway.GetSongPlaybackTime(
+                    _playbackSession
+                        .CurrentTimeSeconds),
+                0.0,
+                _playbackSession.Timeline
+                    .DurationSeconds);
+        }
+
+        private void UpdateLoopPresentation()
+        {
+            TabTimeline.SetLoopRange(
+                _playbackLoopController
+                    .StartTimeSeconds,
+                _playbackLoopController
+                    .EndTimeSeconds,
+                _playbackLoopController
+                    .IsEnabled);
+        }
+
+        private static string FormatPlaybackTime(
+            double timeSeconds)
+        {
+            TimeSpan time =
+                TimeSpan.FromSeconds(
+                    Math.Max(
+                        0.0,
+                        timeSeconds));
+
+            return time.TotalHours >= 1.0
+                ? time.ToString(@"h\:mm\:ss")
+                : time.ToString(@"m\:ss");
         }
 
         private void UpdateStatus(
@@ -495,7 +767,7 @@ namespace tab_trainer
             }
 
             return _practiceModeController.IsEnabled
-                ? "Practice Mode started — play each note at the line"
+                ? "Practice Mode started — play each note or chord at the line"
                 : "Playback started — listening for your guitar";
         }
 
@@ -529,9 +801,6 @@ namespace tab_trainer
                             return;
                         }
 
-                        DetectedNote detectedNote =
-                            frame.Notes[0];
-
                         double songTimeSeconds =
                             Highway.GetSongPlaybackTime(
                                 _playbackSession
@@ -540,7 +809,7 @@ namespace tab_trainer
                         _performanceEvaluator
                             .EvaluateDetection(
                                 _playbackSession.Timeline,
-                                detectedNote,
+                                frame.Notes,
                                 songTimeSeconds);
 
                         if (_playbackSession.State ==
@@ -554,7 +823,53 @@ namespace tab_trainer
                                 "Correct — continuing Practice Mode",
                                 StatusKind.Success);
                         }
+                        else if (_playbackSession.State ==
+                                PlaybackState.Paused)
+                        {
+                            UpdatePracticeWaitStatus();
+                        }
                     }));
+        }
+
+        private void UpdatePracticeWaitStatus()
+        {
+            SongNote[] remainingNotes =
+                _practiceModeController
+                    .WaitingNotes
+                    .Where(
+                        note =>
+                            note.EvaluationState !=
+                            NoteEvaluationState.Correct)
+                    .ToArray();
+
+            if (remainingNotes.Length == 0)
+            {
+                return;
+            }
+
+            if (remainingNotes.Length == 1)
+            {
+                SongNote note =
+                    remainingNotes[0];
+
+                UpdateStatus(
+                    $"Practice Mode — play string " +
+                    $"{note.StringNumber}, fret {note.Fret}",
+                    StatusKind.Listening);
+
+                return;
+            }
+
+            string chordTargets =
+                string.Join(
+                    " · ",
+                    remainingNotes.Select(
+                        note =>
+                            $"S{note.StringNumber} F{note.Fret}"));
+
+            UpdateStatus(
+                $"Practice Mode — play chord: {chordTargets}",
+                StatusKind.Listening);
         }
 
         private void MainWindow_Closed(
@@ -562,6 +877,15 @@ namespace tab_trainer
             EventArgs e)
         {
             CompositionTarget.Rendering -= OnRendering;
+
+            TabTimeline.SeekRequested -=
+                TabTimeline_SeekRequested;
+
+            TabTimeline.LoopStartRequested -=
+                TabTimeline_LoopStartRequested;
+
+            TabTimeline.LoopEndRequested -=
+                TabTimeline_LoopEndRequested;
 
             _playbackSession.Stop();
             StopPerformanceInput();

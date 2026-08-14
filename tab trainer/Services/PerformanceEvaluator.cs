@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using tab_trainer.Models;
 using tab_trainer.Playback;
 using tab_trainer.Services.Pitch;
@@ -7,9 +8,8 @@ using tab_trainer.Services.Pitch;
 namespace tab_trainer.Services
 {
     /// <summary>
-    /// Judges isolated expected guitar notes against stable detected pitches.
-    /// Simultaneous notes remain unevaluated because the current detector is
-    /// monophonic.
+    /// Judges each expected pitch in a simultaneous guitar-note group against
+    /// the stabilized pitches detected from the player's current gesture.
     /// </summary>
     public sealed class PerformanceEvaluator
     {
@@ -17,7 +17,7 @@ namespace tab_trainer.Services
             0.001;
 
         private int _nextReachedNoteIndex;
-        private int? _consumedDetectedMidiNote;
+        private string? _completedGestureSignature;
 
         public double TimingToleranceSeconds { get; set; } =
             0.20;
@@ -35,12 +35,12 @@ namespace tab_trainer.Services
             }
 
             _nextReachedNoteIndex = 0;
-            _consumedDetectedMidiNote = null;
+            _completedGestureSignature = null;
         }
 
         public void ObserveNoDetection()
         {
-            _consumedDetectedMidiNote = null;
+            _completedGestureSignature = null;
         }
 
         public void EvaluateDetection(
@@ -49,48 +49,64 @@ namespace tab_trainer.Services
             double songTimeSeconds)
         {
             ArgumentNullException.ThrowIfNull(
-                timeline);
-            ArgumentNullException.ThrowIfNull(
                 detectedNote);
 
-            if (_consumedDetectedMidiNote ==
-                detectedNote.MidiNote)
+            EvaluateDetection(
+                timeline,
+                new[] { detectedNote },
+                songTimeSeconds);
+        }
+
+        public void EvaluateDetection(
+            PlaybackTimeline timeline,
+            IReadOnlyList<DetectedNote> detectedNotes,
+            double songTimeSeconds)
+        {
+            ArgumentNullException.ThrowIfNull(
+                timeline);
+            ArgumentNullException.ThrowIfNull(
+                detectedNotes);
+
+            if (detectedNotes.Count == 0)
             {
+                ObserveNoDetection();
                 return;
             }
 
-            SongNote? expectedNote =
-                FindClosestIsolatedNote(
+            ExpectedNoteGroup? expectedGroup =
+                FindClosestIncompleteGroup(
                     timeline.Notes,
                     songTimeSeconds);
 
-            if (expectedNote is null)
+            if (expectedGroup is null)
             {
                 return;
             }
 
-            _consumedDetectedMidiNote =
-                detectedNote.MidiNote;
+            string expectedSignature =
+                CreateExpectedSignature(
+                    timeline.Notes,
+                    expectedGroup.Value);
 
-            int semitoneDifference =
-                Math.Abs(
-                    PitchMath.SemitoneDifference(
-                        expectedNote.MidiNote,
-                        detectedNote.MidiNote));
-
-            NoteEvaluationState evaluationState =
-                semitoneDifference switch
-                {
-                    0 => NoteEvaluationState.Correct,
-                    1 => NoteEvaluationState.Almost,
-                    _ => NoteEvaluationState.Wrong
-                };
-
-            if (GetQuality(evaluationState) >
-                GetQuality(expectedNote.EvaluationState))
+            if (string.Equals(
+                    _completedGestureSignature,
+                    expectedSignature,
+                    StringComparison.Ordinal))
             {
-                expectedNote.EvaluationState =
-                    evaluationState;
+                return;
+            }
+
+            EvaluateGroup(
+                timeline.Notes,
+                expectedGroup.Value,
+                detectedNotes);
+
+            if (IsGroupCorrect(
+                    timeline.Notes,
+                    expectedGroup.Value))
+            {
+                _completedGestureSignature =
+                    expectedSignature;
             }
         }
 
@@ -125,14 +141,12 @@ namespace tab_trainer.Services
                         notes,
                         groupStartIndex);
 
-                bool isIsolatedNote =
-                    groupEndIndex -
-                    groupStartIndex == 1;
-
-                if (isIsolatedNote)
+                for (int noteIndex = groupStartIndex;
+                     noteIndex < groupEndIndex;
+                     noteIndex++)
                 {
                     SongNote note =
-                        notes[groupStartIndex];
+                        notes[noteIndex];
 
                     if (note.EvaluationState ==
                         NoteEvaluationState.Upcoming)
@@ -147,87 +161,229 @@ namespace tab_trainer.Services
             }
         }
 
-        private SongNote? FindClosestIsolatedNote(
-            IReadOnlyList<SongNote> notes,
-            double songTimeSeconds)
+        private static void EvaluateGroup(
+            IReadOnlyList<SongNote> expectedNotes,
+            ExpectedNoteGroup expectedGroup,
+            IReadOnlyList<DetectedNote> detectedNotes)
+        {
+            bool[] usedDetectedNotes =
+                new bool[detectedNotes.Count];
+
+            for (int expectedIndex =
+                     expectedGroup.StartIndex;
+                 expectedIndex <
+                     expectedGroup.EndIndex;
+                 expectedIndex++)
+            {
+                SongNote expectedNote =
+                    expectedNotes[expectedIndex];
+
+                int exactMatchIndex =
+                    FindBestUnusedMatch(
+                        detectedNotes,
+                        usedDetectedNotes,
+                        expectedNote.MidiNote,
+                        maximumSemitoneDifference: 0);
+
+                if (exactMatchIndex >= 0)
+                {
+                    usedDetectedNotes[exactMatchIndex] =
+                        true;
+
+                    ImproveEvaluation(
+                        expectedNote,
+                        NoteEvaluationState.Correct);
+                }
+            }
+
+            for (int expectedIndex =
+                     expectedGroup.StartIndex;
+                 expectedIndex <
+                     expectedGroup.EndIndex;
+                 expectedIndex++)
+            {
+                SongNote expectedNote =
+                    expectedNotes[expectedIndex];
+
+                if (expectedNote.EvaluationState ==
+                    NoteEvaluationState.Correct)
+                {
+                    continue;
+                }
+
+                int almostMatchIndex =
+                    FindBestUnusedMatch(
+                        detectedNotes,
+                        usedDetectedNotes,
+                        expectedNote.MidiNote,
+                        maximumSemitoneDifference: 1);
+
+                if (almostMatchIndex >= 0)
+                {
+                    usedDetectedNotes[almostMatchIndex] =
+                        true;
+
+                    ImproveEvaluation(
+                        expectedNote,
+                        NoteEvaluationState.Almost);
+                    continue;
+                }
+
+                ImproveEvaluation(
+                    expectedNote,
+                    NoteEvaluationState.Wrong);
+            }
+        }
+
+        private static int FindBestUnusedMatch(
+            IReadOnlyList<DetectedNote> detectedNotes,
+            IReadOnlyList<bool> usedDetectedNotes,
+            int expectedMidiNote,
+            int maximumSemitoneDifference)
+        {
+            int bestMatchIndex = -1;
+            int bestDifference =
+                int.MaxValue;
+            double bestConfidence =
+                double.MinValue;
+
+            for (int detectedIndex = 0;
+                 detectedIndex < detectedNotes.Count;
+                 detectedIndex++)
+            {
+                if (usedDetectedNotes[detectedIndex])
+                {
+                    continue;
+                }
+
+                DetectedNote detectedNote =
+                    detectedNotes[detectedIndex];
+
+                int difference =
+                    Math.Abs(
+                        PitchMath.SemitoneDifference(
+                            expectedMidiNote,
+                            detectedNote.MidiNote));
+
+                if (difference >
+                    maximumSemitoneDifference)
+                {
+                    continue;
+                }
+
+                if (difference < bestDifference ||
+                    (difference == bestDifference &&
+                     detectedNote.Confidence >
+                     bestConfidence))
+                {
+                    bestMatchIndex =
+                        detectedIndex;
+                    bestDifference =
+                        difference;
+                    bestConfidence =
+                        detectedNote.Confidence;
+                }
+            }
+
+            return bestMatchIndex;
+        }
+
+        private ExpectedNoteGroup?
+            FindClosestIncompleteGroup(
+                IReadOnlyList<SongNote> notes,
+                double songTimeSeconds)
         {
             double timingTolerance =
                 Math.Max(
                     0.0,
                     TimingToleranceSeconds);
 
-            SongNote? closestNote = null;
+            ExpectedNoteGroup? closestGroup =
+                null;
+
             double closestDistance =
                 double.MaxValue;
 
-            for (int noteIndex = 0;
-                 noteIndex < notes.Count;
-                 noteIndex++)
+            int groupStartIndex = 0;
+
+            while (groupStartIndex < notes.Count)
             {
-                SongNote note =
-                    notes[noteIndex];
+                int groupEndIndex =
+                    FindSimultaneousGroupEnd(
+                        notes,
+                        groupStartIndex);
+
+                double groupStartTime =
+                    notes[groupStartIndex]
+                        .StartTimeSeconds;
 
                 double distance =
                     Math.Abs(
-                        note.StartTimeSeconds -
+                        groupStartTime -
                         songTimeSeconds);
 
-                if (distance > timingTolerance)
+                if (distance > timingTolerance &&
+                    groupStartTime > songTimeSeconds)
                 {
-                    if (note.StartTimeSeconds >
-                        songTimeSeconds)
-                    {
-                        break;
-                    }
-
-                    continue;
+                    break;
                 }
 
-                if (note.EvaluationState ==
-                    NoteEvaluationState.Correct ||
-                    !IsIsolatedNote(
+                ExpectedNoteGroup group =
+                    new(
+                        groupStartIndex,
+                        groupEndIndex);
+
+                if (distance <= timingTolerance &&
+                    !IsGroupCorrect(
                         notes,
-                        noteIndex))
+                        group) &&
+                    distance < closestDistance)
                 {
-                    continue;
+                    closestGroup = group;
+                    closestDistance = distance;
                 }
 
-                if (distance < closestDistance)
+                groupStartIndex =
+                    groupEndIndex;
+            }
+
+            return closestGroup;
+        }
+
+        private static bool IsGroupCorrect(
+            IReadOnlyList<SongNote> notes,
+            ExpectedNoteGroup group)
+        {
+            for (int noteIndex = group.StartIndex;
+                 noteIndex < group.EndIndex;
+                 noteIndex++)
+            {
+                if (notes[noteIndex].EvaluationState !=
+                    NoteEvaluationState.Correct)
                 {
-                    closestNote = note;
-                    closestDistance = distance;
+                    return false;
                 }
             }
 
-            return closestNote;
+            return true;
         }
 
-        private static bool IsIsolatedNote(
+        private static string CreateExpectedSignature(
             IReadOnlyList<SongNote> notes,
-            int noteIndex)
+            ExpectedNoteGroup group)
         {
-            double startTime =
-                notes[noteIndex]
-                    .StartTimeSeconds;
-
-            bool hasPreviousSimultaneousNote =
-                noteIndex > 0 &&
-                Math.Abs(
-                    notes[noteIndex - 1]
-                        .StartTimeSeconds -
-                    startTime) <=
-                SimultaneousNoteToleranceSeconds;
-
-            bool hasNextSimultaneousNote =
-                noteIndex + 1 < notes.Count &&
-                Math.Abs(
-                    notes[noteIndex + 1]
-                        .StartTimeSeconds -
-                    startTime) <=
-                SimultaneousNoteToleranceSeconds;
-
-            return !hasPreviousSimultaneousNote &&
-                   !hasNextSimultaneousNote;
+            return string.Join(
+                ",",
+                notes
+                    .Skip(
+                        group.StartIndex)
+                    .Take(
+                        group.EndIndex -
+                        group.StartIndex)
+                    .Select(
+                        note => note.MidiNote)
+                    .OrderBy(
+                        midiNote => midiNote));
         }
 
         private static int FindSimultaneousGroupEnd(
@@ -254,6 +410,18 @@ namespace tab_trainer.Services
             return groupEndIndex;
         }
 
+        private static void ImproveEvaluation(
+            SongNote note,
+            NoteEvaluationState evaluationState)
+        {
+            if (GetQuality(evaluationState) >
+                GetQuality(note.EvaluationState))
+            {
+                note.EvaluationState =
+                    evaluationState;
+            }
+        }
+
         private static int GetQuality(
             NoteEvaluationState evaluationState)
         {
@@ -265,5 +433,9 @@ namespace tab_trainer.Services
                 _ => 0
             };
         }
+
+        private readonly record struct ExpectedNoteGroup(
+            int StartIndex,
+            int EndIndex);
     }
 }

@@ -33,6 +33,8 @@
 
         public bool IsBend { get; set; }
 
+        public double BendSemitones { get; set; }
+
         public bool IsPalmMuted { get; set; }
 
         public bool IsHarmonic { get; set; }

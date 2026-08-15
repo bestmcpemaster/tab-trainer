@@ -1,6 +1,6 @@
 # Tab Trainer Takeover Guide
 
-Updated: August 13, 2026
+Updated: August 14, 2026
 
 ## Project identity
 
@@ -15,10 +15,12 @@ do not commit unless the user explicitly asks.
 ## Current repository state
 
 - Branch: `0.5.2`
-- Local playback/chord-scoring and tuner-progression milestones have not yet
-  been pushed to `origin/0.5.2`.
-- Last verified build: 0 errors and 0 warnings.
-- Working tree was clean immediately after the latest commit.
+- Local `0.5.2` is four commits ahead of `origin/0.5.2`.
+- The complete Tab Extractor vertical slice is implemented in the working tree
+  but has not been committed.
+- Last verified build: 0 errors and 0 warnings. The deterministic smoke suite,
+  audio transcription, Guitar Pro round trip, synthesized WAV rendering, and
+  hidden-window checks all pass.
 
 ## Completed milestones
 
@@ -46,6 +48,25 @@ do not commit unless the user explicitly asks.
 - Per-pitch persistence filtering to reject string-slide false detections
 - Static tab overview with scrubbing, playhead, and loop markers
 - Loop start, loop end, and loop enable controls
+
+### Tab Extractor
+
+- Dedicated `Tab Extractor` top-menu window
+- WAV, FLAC, MP3, M4A/AAC decoding and signal inspection
+- High-resolution harmonic-salience analysis normalized to 44.1 kHz PCM
+- Tempo estimation and sixteenth-note rhythm quantization
+- Confidence-rated six-string string/fret assignment for notes and chords up to
+  six simultaneous strings
+- Continuous pitch-contour and pick-transient tracking for conservative bend,
+  hammer-on, and pull-off inference
+- Editable note table for start, length, string, and fret corrections
+- Real DI electric-guitar sample preview with pitch anchors, three round
+  robins, stable medium-force articulation, a transparent anti-clipping mix
+  bus, play, pause, stop, and seeking
+- Guitar Pro 7+ `.gp` export through AlphaTab `Gp7Exporter`
+- Direct handoff of the edited draft to the Tab Trainer highway
+- Visible warning that mixed-song output is an editable draft, not guaranteed
+  source separation or studio-quality transcription
 
 ## Available hardware validation
 
@@ -85,36 +106,51 @@ thresholds for the available rig without claiming broader hardware validation.
 2. Run and document the direct-input and PC-microphone validation above.
 3. Adjust detection thresholds only when a repeatable real-input failure is
    identified.
-4. Add audio-file song analysis that creates an editable guitar transcription
-   and exports it as a Guitar Pro `.gp` file.
-5. Add synthesized guitar playback for imported and generated tabs. Playback
+4. Integrate synthesized guitar playback for imported and generated tabs into
+   the main trainer transport. Playback
    must use the existing transport, speed, seeking, looping, Practice Mode, and
    highway timing rather than creating a separate playback clock.
-6. Build a dedicated chord-practice window separate from normal tab playback.
-7. Add performance results and coaching feedback for missed, wrong, or muted
+5. Improve mixed-song extraction with a true guitar-isolation model and add
+   technique inference for slides, muting, and vibrato.
+6. Add OGG decoding when a compatible decoder dependency is available.
+7. Build a dedicated chord-practice window separate from normal tab playback.
+8. Add performance results and coaching feedback for missed, wrong, or muted
    notes.
-8. Consider optional wrong-note string feedback only if explicitly requested.
-9. Later tutor modes may include scale practice and ear training.
+9. Consider optional wrong-note string feedback only if explicitly requested.
+10. Later tutor modes may include scale practice and ear training.
 
 ## Song analysis and reference playback direction
+
+The first functional local-analysis slice is implemented. The following items
+describe its ownership boundaries plus later accuracy and playback upgrades.
 
 - Contain the complete user workflow in a dedicated `TabExtractorWindow`.
 - Open the window from a top application-menu item labeled `Tab Extractor...`.
 - Keep `TabExtractorWindow` responsible only for workflow presentation and user
   interaction; it must not own decoding, source separation, transcription,
   score construction, Guitar Pro export, or synthesized audio rendering.
-- Accept WAV, FLAC, MP3, M4A/AAC, and OGG audio that the user is authorized to
-  analyze.
+- Accept WAV, FLAC, MP3, and M4A/AAC audio that the user is authorized to
+  analyze. OGG remains a later decoder addition.
 - Normalize supported formats to a shared PCM analysis format.
-- Separate guitar from the full mix when an isolated guitar stem is unavailable.
-- Infer tempo, measures, pitches, rhythm, tuning, string/fret positions, and
-  guitar techniques with confidence ratings.
+- Current mixed-song analysis follows dominant pitched energy. Add true guitar
+  isolation when a suitable local model is selected.
+- Current analysis infers tempo, pitches, quantized rhythm, standard-tuning
+  string/fret positions, bends, hammer-ons, and pull-offs with confidence
+  ratings. Slides, muting, vibrato, and a true guitar-isolation model remain
+  later accuracy milestones.
 - Treat generated notation as an editable draft rather than guaranteed-perfect
   tablature.
 - Build the result as an alphaTab score and export it with `Gp7Exporter`.
 - Provide a synthesized guitar reference so the user can hear the expected tab.
-- Use alphaTab/AlphaSynth with a licensed SoundFont for the first playback
-  milestone; sound quality can later move to articulation-aware guitar samples.
+- The extractor preview directly renders 204 CC0 Emilyguitar DI recordings.
+  The focused asset set spans the six-string guitar range with four available
+  dynamic layers and three round robins. Extracted notes use a stable
+  medium-force layer because transcription confidence is not musical velocity.
+  The renderer applies note releases, subtle chord-string staggering,
+  attack-softened legato destinations, continuous bend pitch curves, and only
+  transparent peak protection; it does not distort the combined chord bus or
+  use a General MIDI/SoundFont guitar patch. Dedicated palm-mute, slide,
+  vibrato, and release articulations remain later realism upgrades.
 - Keep synthesized reference playback separate from microphone capture and
   performance evaluation.
 

@@ -350,6 +350,38 @@ namespace tab_trainer
             tunerWindow.ShowDialog();
         }
 
+        private void OpenTabExtractor_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            if (_playbackSession.IsRunning)
+            {
+                _playbackSession.Stop();
+                StopPerformanceInput();
+
+                _practiceModeController.Reset(
+                    Highway.GetSongPlaybackTime(0.0));
+
+                UpdateStatus(
+                    "Playback stopped for Tab Extractor",
+                    StatusKind.Information);
+            }
+
+            TabExtractorWindow extractorWindow =
+                new()
+                {
+                    Owner = this
+                };
+
+            if (extractorWindow.ShowDialog() == true &&
+                extractorWindow.ExtractedSong is Song extractedSong)
+            {
+                LoadSongIntoTrainer(
+                    extractedSong,
+                    $"Loaded {extractedSong.Title} from Tab Extractor");
+            }
+        }
+
         private void OpenGuitarPro_Click(
             object sender,
             RoutedEventArgs e)
@@ -373,51 +405,9 @@ namespace tab_trainer
                 SongImportResult result =
                     _songImportCoordinator.Import(dialog.FileName);
 
-                _loadedSong = result.Song;
-                Song song = _loadedSong;
-
-                Highway.LoadSong(song);
-
-                _playbackSession.Reset();
-                StopPerformanceInput();
-
-                _performanceEvaluator.Reset(
-                    _playbackSession.Timeline);
-
-                _practiceModeController.Reset(
-                    0.0);
-
-                _playbackLoopController.LoadSong(
-                    _playbackSession.Timeline
-                        .DurationSeconds);
-
-                TabTimeline.LoadTimeline(
-                    _playbackSession.Timeline);
-
-                TabTimeline.IsEnabled =
-                    Highway.HasPlayableNotes;
-
-                LoopToggle.IsEnabled =
-                    Highway.HasPlayableNotes;
-
-                LoopToggle.IsChecked = false;
-
-                UpdateLoopPresentation();
-
-                if (!Highway.HasPlayableNotes)
-                {
-                    UpdateStatus(
-                        "The imported song contains no playable six-string guitar notes",
-                        StatusKind.Warning);
-                }
-                else
-                {
-                    Highway.ResetNote();
-
-                    UpdateStatus(
-                        result.StatusMessage,
-                        StatusKind.Success);
-                }
+                LoadSongIntoTrainer(
+                    result.Song,
+                    result.StatusMessage);
 
                 MessageBox.Show(
                     result.InformationText,
@@ -665,6 +655,47 @@ namespace tab_trainer
                     $"{FormatPlaybackTime(songTimeSeconds)}",
                     StatusKind.Information);
             }
+        }
+
+        private void LoadSongIntoTrainer(
+            Song song,
+            string successMessage)
+        {
+            _loadedSong = song;
+            Highway.LoadSong(song);
+
+            _playbackSession.Reset();
+            StopPerformanceInput();
+
+            _performanceEvaluator.Reset(
+                _playbackSession.Timeline);
+
+            _practiceModeController.Reset(0.0);
+
+            _playbackLoopController.LoadSong(
+                _playbackSession.Timeline.DurationSeconds);
+
+            TabTimeline.LoadTimeline(
+                _playbackSession.Timeline);
+
+            TabTimeline.IsEnabled = Highway.HasPlayableNotes;
+            LoopToggle.IsEnabled = Highway.HasPlayableNotes;
+            LoopToggle.IsChecked = false;
+
+            UpdateLoopPresentation();
+
+            if (!Highway.HasPlayableNotes)
+            {
+                UpdateStatus(
+                    "The song contains no playable six-string guitar notes",
+                    StatusKind.Warning);
+                return;
+            }
+
+            Highway.ResetNote();
+            UpdateStatus(
+                successMessage,
+                StatusKind.Success);
         }
 
         private double GetCurrentSongTime()

@@ -218,6 +218,9 @@
 
             </MenuItem>
 
+            <MenuItem Header="_Tab Extractor"
+                      Click="OpenTabExtractor_Click"/>
+
             <MenuItem
                 x:Name="ChordsMenu"
                 Header="_Chords"/>

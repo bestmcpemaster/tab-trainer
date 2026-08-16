@@ -22,7 +22,13 @@ namespace tab_trainer.Services
             @"Assets\GuitarSamples\Emily\notes";
 
         private const double ReleaseDurationSeconds = 0.25;
+        private const double StringVoiceStealFadeSeconds = 0.008;
         private const double ChordStringDelaySeconds = 0.006;
+
+        private static readonly object SampleCacheLock = new();
+
+        private static readonly Dictionary<string, float[]> SharedSampleCache =
+            new(StringComparer.OrdinalIgnoreCase);
 
         private static readonly SampleAnchor[] Anchors =
         {
@@ -70,22 +76,32 @@ namespace tab_trainer.Services
                         Math.Max(0.08, note.DurationSeconds) +
                         ReleaseDurationSeconds);
 
+            bool isBoundedSourcePreview =
+                !string.IsNullOrWhiteSpace(draft.SourceFilePath) &&
+                draft.DurationSeconds > 0.0;
+
             double durationSeconds = Math.Max(
                 1.0,
-                Math.Max(
-                    draft.DurationSeconds,
-                    lastNoteEndSeconds) + 0.15);
+                isBoundedSourcePreview
+                    ? draft.DurationSeconds
+                    : Math.Max(
+                        draft.DurationSeconds,
+                        lastNoteEndSeconds) + 0.15);
 
             int frameCount = checked(
                 (int)Math.Ceiling(
                     durationSeconds * SampleRate));
 
             float[] output = new float[checked(frameCount * ChannelCount)];
-            Dictionary<string, float[]> sampleCache =
-                new(StringComparer.OrdinalIgnoreCase);
-
             Dictionary<(int MidiNote, string Layer), int> roundRobinCounters =
                 new();
+
+            Dictionary<GuitarTabNoteDraft, double> nextStringOnsets =
+                BuildNextStringOnsets(
+                    draft.Notes,
+                    isBoundedSourcePreview
+                        ? draft.DurationSeconds
+                        : null);
 
             foreach (IGrouping<double, GuitarTabNoteDraft> noteGroup in
                      draft.Notes
@@ -121,19 +137,8 @@ namespace tab_trainer.Services
                     string fileName =
                         $"{anchor.FileStem}_{velocityLayer}_rr{roundRobin}.wav";
 
-                    if (!sampleCache.TryGetValue(
-                            fileName,
-                            out float[]? sourceSamples))
-                    {
-                        sourceSamples = LoadMonoSample(
-                            Path.Combine(
-                                sampleDirectory,
-                                fileName));
-
-                        sampleCache.Add(
-                            fileName,
-                            sourceSamples);
-                    }
+                    float[] sourceSamples = GetCachedSample(
+                        Path.Combine(sampleDirectory, fileName));
 
                     double stringDelaySeconds = isChord
                         ? noteIndex * ChordStringDelaySeconds
@@ -145,6 +150,11 @@ namespace tab_trainer.Services
                         anchor.MidiNote,
                         note,
                         stringDelaySeconds,
+                        nextStringOnsets.TryGetValue(
+                            note,
+                            out double nextStringOnset)
+                                ? nextStringOnset
+                                : null,
                         cancellationToken);
                 }
             }
@@ -158,6 +168,7 @@ namespace tab_trainer.Services
             int sourceMidiNote,
             GuitarTabNoteDraft note,
             double stringDelaySeconds,
+            double? nextStringOnsetSeconds,
             CancellationToken cancellationToken)
         {
             double basePlaybackRatio = Math.Pow(
@@ -187,6 +198,32 @@ namespace tab_trainer.Services
             int maximumOutputFrames = Math.Min(
                 heldFrameCount + releaseFrameCount,
                 output.Length / ChannelCount - outputStartFrame);
+
+            if (nextStringOnsetSeconds.HasValue)
+            {
+                int framesUntilNextStringNote = (int)Math.Floor(
+                    (nextStringOnsetSeconds.Value -
+                     note.StartTimeSeconds -
+                     stringDelaySeconds) * SampleRate);
+
+                maximumOutputFrames = Math.Min(
+                    maximumOutputFrames,
+                    Math.Max(0, framesUntilNextStringNote));
+            }
+
+            if (maximumOutputFrames <= 0)
+            {
+                return;
+            }
+
+            int voiceStealFadeFrames = nextStringOnsetSeconds.HasValue
+                ? Math.Min(
+                    maximumOutputFrames,
+                    Math.Max(
+                        1,
+                        (int)Math.Round(
+                            StringVoiceStealFadeSeconds * SampleRate)))
+                : 0;
 
             double pan = Math.Clamp(
                 (3.5 - note.StringNumber) / 2.5 * 0.16,
@@ -253,6 +290,20 @@ namespace tab_trainer.Services
                         Math.PI * 0.5);
                 }
 
+                if (voiceStealFadeFrames > 0 &&
+                    outputFrame >=
+                        maximumOutputFrames - voiceStealFadeFrames)
+                {
+                    double voiceStealPhase =
+                        (outputFrame -
+                         (maximumOutputFrames - voiceStealFadeFrames)) /
+                        (double)voiceStealFadeFrames;
+
+                    envelope *= Math.Cos(
+                        Math.Clamp(voiceStealPhase, 0.0, 1.0) *
+                        Math.PI * 0.5);
+                }
+
                 sample *= envelope * noteGain;
 
                 int destinationFrame = outputStartFrame + outputFrame;
@@ -276,15 +327,73 @@ namespace tab_trainer.Services
                     bendProgress * bendProgress *
                     (3.0 - 2.0 * bendProgress);
 
-                double bendRatio = Math.Pow(
+                double slideProgress = note.IsSlide
+                    ? Math.Clamp(
+                        (outputFrame - heldFrameCount * 0.42) /
+                        Math.Max(1.0, heldFrameCount * 0.48),
+                        0.0,
+                        1.0)
+                    : 0.0;
+
+                double smoothedSlideProgress =
+                    slideProgress * slideProgress *
+                    (3.0 - 2.0 * slideProgress);
+
+                double vibratoSemitones =
+                    note.HasVibrato &&
+                    outputFrame >= heldFrameCount * 0.18
+                        ? Math.Sin(
+                            2.0 * Math.PI * 5.8 *
+                            outputFrame / SampleRate) * 0.16
+                        : 0.0;
+
+                double pitchRatio = Math.Pow(
                     2.0,
-                    note.BendSemitones *
-                    smoothedBendProgress /
+                    (note.BendSemitones * smoothedBendProgress +
+                     note.SlideSemitones * smoothedSlideProgress +
+                     vibratoSemitones) /
                     12.0);
 
                 sourcePosition +=
-                    basePlaybackRatio * bendRatio;
+                    basePlaybackRatio * pitchRatio;
             }
+        }
+
+        private static Dictionary<GuitarTabNoteDraft, double>
+            BuildNextStringOnsets(
+                IEnumerable<GuitarTabNoteDraft> notes,
+                double? finalCutoffSeconds)
+        {
+            Dictionary<GuitarTabNoteDraft, double> nextOnsets = new();
+
+            foreach (IGrouping<int, GuitarTabNoteDraft> stringGroup in
+                     notes.GroupBy(note => note.StringNumber))
+            {
+                GuitarTabNoteDraft[] ordered = stringGroup
+                    .OrderBy(note => note.StartTimeSeconds)
+                    .ThenBy(note => note.Confidence)
+                    .ThenBy(note => note.Fret)
+                    .ToArray();
+
+                for (int index = 0; index < ordered.Length - 1; index++)
+                {
+                    GuitarTabNoteDraft current = ordered[index];
+                    GuitarTabNoteDraft next = ordered[index + 1];
+
+                    // A physical string has one voice. If invalid imported
+                    // data places two frets on it at the same instant, silence
+                    // the lower-confidence entry and let only the final one
+                    // sound.
+                    nextOnsets[current] = next.StartTimeSeconds;
+                }
+
+                if (finalCutoffSeconds.HasValue && ordered.Length > 0)
+                {
+                    nextOnsets[ordered[^1]] = finalCutoffSeconds.Value;
+                }
+            }
+
+            return nextOnsets;
         }
 
         private static float[] LoadMonoSample(
@@ -340,6 +449,23 @@ namespace tab_trainer.Services
                 writeOffset);
 
             return samples;
+        }
+
+        private static float[] GetCachedSample(string filePath)
+        {
+            lock (SampleCacheLock)
+            {
+                if (SharedSampleCache.TryGetValue(
+                        filePath,
+                        out float[]? cached))
+                {
+                    return cached;
+                }
+
+                float[] loaded = LoadMonoSample(filePath);
+                SharedSampleCache.Add(filePath, loaded);
+                return loaded;
+            }
         }
 
         private static SampleAnchor GetNearestAnchor(

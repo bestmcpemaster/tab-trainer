@@ -299,7 +299,13 @@
                                        Style="{StaticResource ValueTextStyle}"
                                        TextWrapping="Wrap"/>
 
-                            <TextBlock Text="Double-click a String, Fret, Start, or Length cell to correct the draft before previewing or exporting. Low-confidence notes should be reviewed first."
+                            <TextBlock x:Name="DraftAnalysisDetailsText"
+                                       Margin="0,4,0,0"
+                                       Foreground="{StaticResource MutedTextBrush}"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"/>
+
+                            <TextBlock Text="Double-click Start, String, Fret, Length, or Technique to correct the withheld draft. Hover a row for pitch, timing, duration, technique, and fingering confidence, then listen back again before export."
                                        Margin="0,5,0,10"
                                        Foreground="{StaticResource MutedTextBrush}"
                                        FontSize="12"
@@ -308,10 +314,16 @@
                             <DataGrid x:Name="DraftNotesGrid"
                                       Height="270"
                                       AutoGenerateColumns="False"
-                                      CanUserAddRows="False"
+                                      CanUserAddRows="True"
                                       CanUserDeleteRows="True"
                                       AlternationCount="2"
                                       CellEditEnding="DraftNotesGrid_CellEditEnding">
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="DataGridRow">
+                                        <Setter Property="ToolTip"
+                                                Value="{Binding VerificationBreakdown}"/>
+                                    </Style>
+                                </DataGrid.RowStyle>
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Start"
                                                         Width="70"
@@ -329,14 +341,33 @@
                                     <DataGridTextColumn Header="Length"
                                                         Width="70"
                                                         Binding="{Binding DurationSeconds, StringFormat={}{0:0.00}, UpdateSourceTrigger=PropertyChanged}"/>
-                                    <DataGridTextColumn Header="Technique"
-                                                        Width="90"
-                                                        IsReadOnly="True"
-                                                        Binding="{Binding TechniqueLabel}"/>
+                                    <DataGridTemplateColumn Header="Technique"
+                                                            Width="118">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding TechniqueLabel}"
+                                                           VerticalAlignment="Center"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                        <DataGridTemplateColumn.CellEditingTemplate>
+                                            <DataTemplate>
+                                                <ComboBox ItemsSource="{Binding TechniqueOptions}"
+                                                          SelectedItem="{Binding TechniqueChoice, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellEditingTemplate>
+                                    </DataGridTemplateColumn>
                                     <DataGridTextColumn Header="Confidence"
-                                                        Width="*"
+                                                        Width="82"
                                                         IsReadOnly="True"
                                                         Binding="{Binding ConfidencePercent, StringFormat={}{0:0}%}"/>
+                                    <DataGridTextColumn Header="Timing"
+                                                        Width="72"
+                                                        IsReadOnly="True"
+                                                        Binding="{Binding TimingConfidencePercent, StringFormat={}{0:0}%}"/>
+                                    <DataGridTextColumn Header="Verified"
+                                                        Width="*"
+                                                        IsReadOnly="True"
+                                                        Binding="{Binding VerificationConfidencePercent, StringFormat={}{0:0}%}"/>
                                 </DataGrid.Columns>
                             </DataGrid>
                         </StackPanel>
@@ -419,13 +450,129 @@
                         </StackPanel>
                     </Border>
 
+                    <Separator Margin="0,16,0,12"
+                               Background="#3B404A"/>
+
+                    <TextBlock Text="ANALYSIS OPTIONS"
+                               Style="{StaticResource SectionLabelStyle}"/>
+
+                    <CheckBox x:Name="HighAccuracyCheckBox"
+                              Content="High Accuracy"
+                              Margin="0,9,0,0"
+                              IsChecked="True"
+                              Foreground="White"
+                              ToolTip="Use local guitar isolation and polyphonic AI when installed; otherwise use the improved dual-resolution analyzer."/>
+
+                    <TextBlock x:Name="ModelStatusText"
+                               Text="Checking optional local AI models..."
+                               Margin="22,4,0,0"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               FontSize="11"
+                               TextWrapping="Wrap"/>
+
+                    <Button Content="AI Runtime Setup..."
+                            Margin="22,7,0,0"
+                            MinWidth="120"
+                            HorizontalAlignment="Left"
+                            Click="AiRuntimeSetupButton_Click"
+                            ToolTip="Show the optional local Demucs and Basic Pitch setup command."/>
+
+                    <TextBlock Text="RHYTHM HANDLING"
+                               Margin="0,12,0,0"
+                               Style="{StaticResource SectionLabelStyle}"/>
+
+                    <ComboBox x:Name="RhythmQuantizationComboBox"
+                              Margin="0,6,0,0"
+                              SelectedIndex="0">
+                        <ComboBoxItem Content="Adaptive (straight / triplet / swing)"/>
+                        <ComboBoxItem Content="Preserve performed timing"/>
+                        <ComboBoxItem Content="Strict sixteenth grid"/>
+                    </ComboBox>
+
                     <Button x:Name="AnalyzeGuitarButton"
                             Content="Analyze Guitar"
-                            Margin="0,18,0,0"
+                            Margin="0,14,0,0"
                             IsEnabled="False"
                             Style="{StaticResource ActionButtonStyle}"
                             Click="AnalyzeGuitarButton_Click"
                             ToolTip="Create a confidence-rated six-string draft from the selected audio."/>
+
+                    <Expander x:Name="AnalysisDebugExpander"
+                              Header="Analysis diagnostics (optional)"
+                              Margin="0,10,0,0"
+                              IsExpanded="False"
+                              Foreground="White"
+                              ToolTip="Show exact pipeline progress and resource use for the Python AI worker.">
+                        <Border Margin="0,7,0,0"
+                                Padding="10"
+                                Background="#14171C"
+                                BorderBrush="#3B414B"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                            <StackPanel>
+                                <TextBlock x:Name="AnalysisDebugStageText"
+                                           Text="Waiting for analysis"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="Wrap"/>
+
+                                <TextBlock x:Name="AnalysisDebugPercentText"
+                                           Text="0.0% of extraction workflow"
+                                           Margin="0,3,0,0"
+                                           Foreground="{StaticResource AccentBrush}"/>
+
+                                <ProgressBar x:Name="AnalysisDebugProgressBar"
+                                             Height="5"
+                                             Margin="0,6,0,0"
+                                             Minimum="0"
+                                             Maximum="100"
+                                             Value="0"
+                                             Foreground="{StaticResource AccentBrush}"
+                                             Background="#090B0E"/>
+
+                                <TextBlock x:Name="AnalysisDebugDetailText"
+                                           Text="No active work item"
+                                           Margin="0,7,0,0"
+                                           Foreground="{StaticResource MutedTextBrush}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"/>
+
+                                <TextBlock x:Name="AnalysisDebugWorkText"
+                                           Text="Work item: --"
+                                           Margin="0,3,0,0"
+                                           Foreground="{StaticResource MutedTextBrush}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"/>
+
+                                <TextBlock x:Name="AnalysisDebugProcessText"
+                                           Text="Worker: --"
+                                           Margin="0,3,0,0"
+                                           Foreground="{StaticResource MutedTextBrush}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"/>
+
+                                <TextBlock x:Name="AnalysisDebugElapsedText"
+                                           Text="Elapsed: 00:00"
+                                           Margin="0,3,0,0"
+                                           Foreground="{StaticResource MutedTextBrush}"
+                                           FontSize="11"/>
+
+                                <TextBox x:Name="AnalysisDebugLogTextBox"
+                                         Margin="0,8,0,0"
+                                         Height="126"
+                                         Padding="6"
+                                         IsReadOnly="True"
+                                         AcceptsReturn="True"
+                                         TextWrapping="NoWrap"
+                                         VerticalScrollBarVisibility="Auto"
+                                         HorizontalScrollBarVisibility="Auto"
+                                         Background="#090B0E"
+                                         Foreground="#C9D2DC"
+                                         BorderBrush="#343A44"
+                                         FontFamily="Consolas"
+                                         FontSize="10"/>
+                            </StackPanel>
+                        </Border>
+                    </Expander>
 
                     <Separator Margin="0,16,0,12"
                                Background="#3B404A"/>
@@ -472,6 +619,22 @@
                             Style="{StaticResource ActionButtonStyle}"
                             Click="ExportGuitarProButton_Click"/>
 
+                    <Button x:Name="VerifyDraftButton"
+                            Content="Listen Back &amp; Verify"
+                            Margin="0,8,0,0"
+                            IsEnabled="False"
+                            Style="{StaticResource ActionButtonStyle}"
+                            Click="VerifyDraftButton_Click"
+                            ToolTip="Render the current draft, compare notes and silence against the source, and require at least 95% confidence before export."/>
+
+                    <Button x:Name="SaveCorrectionsButton"
+                            Content="Save Corrections for AI"
+                            Margin="0,8,0,0"
+                            IsEnabled="False"
+                            Style="{StaticResource ActionButtonStyle}"
+                            Click="SaveCorrectionsButton_Click"
+                            ToolTip="Save a local before-and-after correction record without copying the source audio."/>
+
                     <Button x:Name="OpenInTrainerButton"
                             Content="Open in Tab Trainer"
                             Margin="0,8,0,0"
@@ -479,7 +642,7 @@
                             Style="{StaticResource ActionButtonStyle}"
                             Click="OpenInTrainerButton_Click"/>
 
-                    <TextBlock Text="Mixed-song analysis follows dominant pitched energy. Treat the result as an editable first draft; isolated guitar audio will be more accurate."
+                    <TextBlock Text="High Accuracy uses local guitar-isolation and transcription models when installed, with a deterministic fallback. Treat every result as an editable first draft."
                                Margin="0,10,0,0"
                                Foreground="{StaticResource MutedTextBrush}"
                                FontSize="12"
@@ -502,7 +665,12 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
                         <Ellipse x:Name="StatusIndicator"
                                  Width="9"
                                  Height="9"
@@ -510,11 +678,22 @@
                                  Margin="0,0,8,0"
                                  VerticalAlignment="Center"/>
 
-                        <TextBlock x:Name="StatusText"
-                                   Text="Select an audio file to begin"
-                                   VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis"/>
-                    </StackPanel>
+                        <TextBox x:Name="StatusText"
+                                 Grid.Column="1"
+                                 Text="Select an audio file to begin"
+                                 IsReadOnly="True"
+                                 IsReadOnlyCaretVisible="True"
+                                 IsTabStop="True"
+                                 AcceptsReturn="False"
+                                 TextWrapping="NoWrap"
+                                 HorizontalScrollBarVisibility="Auto"
+                                 VerticalScrollBarVisibility="Disabled"
+                                 VerticalAlignment="Center"
+                                 Padding="0"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 Foreground="WhiteSmoke"/>
+                    </Grid>
 
                     <ProgressBar x:Name="InspectionProgressBar"
                                  Height="6"

@@ -45,13 +45,19 @@ namespace tab_trainer.Services
             double measureDurationSeconds =
                 4.0 * 60.0 / song.Tempo;
 
+            double scoreStartOffsetSeconds = draft.Notes.Count > 0
+                ? draft.Notes.Min(note => note.StartTimeSeconds)
+                : 0.0;
+
             foreach (IGrouping<double, GuitarTabNoteDraft> beatGroup in
                      draft.Notes
                          .OrderBy(note => note.StartTimeSeconds)
                          .ThenBy(note => note.StringNumber)
                          .GroupBy(note => note.StartTimeSeconds))
             {
-                double startTimeSeconds = beatGroup.Key;
+                double startTimeSeconds = Math.Max(
+                    0.0,
+                    beatGroup.Key - scoreStartOffsetSeconds);
                 int measureIndex = Math.Max(
                     0,
                     (int)Math.Floor(
@@ -85,12 +91,18 @@ namespace tab_trainer.Services
                             Fret = draftNote.Fret,
                             MidiNote = draftNote.MidiNote,
                             Velocity = GetVelocity(draftNote.Confidence),
-                            StartTimeSeconds = draftNote.StartTimeSeconds,
+                            StartTimeSeconds = Math.Max(
+                                0.0,
+                                draftNote.StartTimeSeconds -
+                                scoreStartOffsetSeconds),
                             DurationSeconds = draftNote.DurationSeconds,
                             IsHammerOn = draftNote.IsHammerOn,
                             IsPullOff = draftNote.IsPullOff,
+                            IsSlide = draftNote.IsSlide,
+                            SlideSemitones = draftNote.SlideSemitones,
                             IsBend = draftNote.IsBend,
-                            BendSemitones = draftNote.BendSemitones
+                            BendSemitones = draftNote.BendSemitones,
+                            HasVibrato = draftNote.HasVibrato
                         });
                 }
 
@@ -117,6 +129,9 @@ namespace tab_trainer.Services
 
             int tempo = Math.Clamp(draft.Tempo, 30, 300);
             double slotDurationSeconds = 60.0 / tempo / 4.0;
+            double exportStartOffsetSeconds = draft.Notes.Count > 0
+                ? draft.Notes.Min(note => note.StartTimeSeconds)
+                : 0.0;
 
             int lastOccupiedSlot = draft.Notes.Count > 0
                 ? draft.Notes.Max(
@@ -124,7 +139,8 @@ namespace tab_trainer.Services
                         Math.Max(
                             0,
                             (int)Math.Ceiling(
-                                (note.StartTimeSeconds +
+                                (note.StartTimeSeconds -
+                                 exportStartOffsetSeconds +
                                  note.DurationSeconds) /
                                 slotDurationSeconds)))
                 : 0;
@@ -139,7 +155,8 @@ namespace tab_trainer.Services
                         note => Math.Max(
                             0,
                             (int)Math.Round(
-                                note.StartTimeSeconds /
+                                (note.StartTimeSeconds -
+                                 exportStartOffsetSeconds) /
                                 slotDurationSeconds)))
                     .ToDictionary(
                         group => group.Key,
@@ -205,7 +222,9 @@ namespace tab_trainer.Services
                     tokens.Add(
                         slot == activeNote.StartSlot
                             ? BuildAlphaTexNoteToken(activeNote.Note)
-                            : $"-.{activeNote.Note.StringNumber}");
+                            : BuildAlphaTexTieToken(
+                                activeNote,
+                                slot));
                 }
 
                 if (tokens.Count == 0)
@@ -292,9 +311,36 @@ namespace tab_trainer.Services
                 effects.Add($"b (0 {quarterTones})");
             }
 
+            if (note.IsSlide)
+            {
+                effects.Add("sl");
+            }
+
+            if (note.HasVibrato)
+            {
+                effects.Add("v");
+            }
+
             return effects.Count == 0
                 ? token
                 : $"{token} {{{string.Join(' ', effects)}}}";
+        }
+
+        private static string BuildAlphaTexTieToken(
+            ActiveExportNote activeNote,
+            int slot)
+        {
+            string token =
+                $"-.{activeNote.Note.StringNumber}";
+
+            bool startsLegatoAtNextSlot =
+                slot == activeNote.EndSlot - 1 &&
+                (activeNote.Note.IsHammerOn ||
+                 activeNote.Note.IsPullOff);
+
+            return startsLegatoAtNextSlot
+                ? token + " {h}"
+                : token;
         }
 
         private static int RoundUpToMeasure(

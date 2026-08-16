@@ -1,7 +1,9 @@
 using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -33,15 +35,25 @@ namespace tab_trainer
         private readonly GuitarTabPlaybackService
             _guitarTabPlaybackService = new();
 
+        private readonly GuitarTranscriptionFeedbackService
+            _guitarTranscriptionFeedbackService = new();
+
+        private readonly GuitarTranscriptionVerificationService
+            _guitarTranscriptionVerificationService = new();
+
         private readonly DispatcherTimer _playbackTimer;
+        private readonly Stopwatch _analysisStopwatch = new();
+        private readonly Queue<string> _analysisDebugEntries = new();
 
         private CancellationTokenSource? _operationCancellation;
         private GuitarTabDraft? _draft;
+        private GuitarTranscriptionBaseline? _feedbackBaseline;
         private string? _selectedAudioFilePath;
         private byte[]? _previewWaveData;
         private bool _isPreviewLoaded;
         private bool _isUpdatingPlaybackPosition;
         private bool _isClosing;
+        private string? _lastAnalysisDebugSignature;
 
         public TabExtractorWindow()
         {
@@ -57,6 +69,8 @@ namespace tab_trainer
 
             _guitarTabPlaybackService.PlaybackStopped +=
                 GuitarTabPlaybackService_PlaybackStopped;
+
+            _ = UpdateModelAvailabilityAsync();
         }
 
         public Song? ExtractedSong { get; private set; }
@@ -183,27 +197,76 @@ namespace tab_trainer
             SetBusyState(true);
 
             SetStatus(
-                "Finding stable guitar pitches and building a six-string draft...",
+                HighAccuracyCheckBox.IsChecked == true
+                    ? "Running High Accuracy guitar timing and transcription..."
+                    : "Running fast local guitar transcription...",
                 Brushes.DodgerBlue);
+
+            StartAnalysisDiagnostics();
 
             Progress<double> progress = new(
                 value =>
                     InspectionProgressBar.Value =
                         Math.Clamp(value * 92.0, 0.0, 92.0));
 
+            Progress<GuitarTranscriptionProgress> detailedProgress = new(
+                value => ReportTranscriptionProgress(value));
+
             try
             {
+                GuitarTranscriptionOptions options = new()
+                {
+                    AnalysisMode = HighAccuracyCheckBox.IsChecked == true
+                        ? GuitarAnalysisMode.HighAccuracy
+                        : GuitarAnalysisMode.FastLocal,
+                    Quantization = RhythmQuantizationComboBox.SelectedIndex switch
+                    {
+                        1 => GuitarRhythmQuantization.PreservePerformance,
+                        2 => GuitarRhythmQuantization.StrictSixteenth,
+                        _ => GuitarRhythmQuantization.Adaptive
+                    },
+                    PreferModelBackedAnalysis = true
+                };
+
                 GuitarTabDraft draft =
                     await _guitarTranscriptionService.TranscribeAsync(
                         _selectedAudioFilePath,
+                        options,
                         progress,
+                        detailedProgress,
                         cancellation.Token);
 
                 cancellation.Token.ThrowIfCancellationRequested();
 
+                GuitarTimelineNormalizationSummary timeline =
+                    GuitarTranscriptionService.NormalizeMusicalTimeline(
+                        draft);
+
+                string timelineSummary = timeline.Changed
+                    ? $"Musical boundaries removed " +
+                      $"{timeline.RemovedLeadingNoteCount} lead-in and " +
+                      $"{timeline.RemovedTrailingNoteCount} trailing " +
+                      $"{(timeline.RemovedTrailingNoteCount == 1 ? "note" : "notes")}; " +
+                      $"trimmed {timeline.SourceOffsetSeconds:0.0}s from the start " +
+                      $"and {timeline.RemovedTrailingSeconds:0.0}s from the end."
+                    : string.Empty;
+
+                if (timeline.Changed)
+                {
+                    UpdateAnalysisDiagnostics(
+                        0.92,
+                        "Normalizing musical boundaries",
+                        timelineSummary);
+                }
+
                 SetStatus(
                     "Rendering the synthesized guitar reference...",
                     Brushes.DodgerBlue);
+
+                UpdateAnalysisDiagnostics(
+                    0.92,
+                    "Rendering synthesized reference",
+                    "Generating the Les Paul-style verification audio");
 
                 _previewWaveData = await Task.Run(
                     () => GuitarTabPlaybackService.RenderWave(
@@ -211,31 +274,203 @@ namespace tab_trainer
                         cancellation.Token),
                     cancellation.Token);
 
+                SetStatus(
+                    "Listening back to the source and checking every note and silence region...",
+                    Brushes.DodgerBlue);
+
+                Progress<double> verificationProgress = new(
+                    value =>
+                    {
+                        InspectionProgressBar.Value = Math.Clamp(
+                            92.0 + value * 4.0,
+                            92.0,
+                            96.0);
+
+                        UpdateAnalysisDiagnostics(
+                            0.92 + value * 0.04,
+                            "First listen-back verification",
+                            "Comparing every note and silence region against the source");
+                    });
+
+                GuitarTranscriptionVerificationReport verification =
+                    await _guitarTranscriptionVerificationService.VerifyAsync(
+                        _selectedAudioFilePath,
+                        draft,
+                        _previewWaveData,
+                        verificationProgress,
+                        cancellation.Token,
+                        draft.VerificationSourceWaveData);
+
+                const int maximumRefinementPasses = 3;
+                List<string> refinementSummaries = new();
+
+                for (int passIndex = 0;
+                     passIndex < maximumRefinementPasses;
+                     passIndex++)
+                {
+                    GuitarTranscriptionRefinementSummary refinement =
+                        _guitarTranscriptionVerificationService
+                            .RefineDraft(draft);
+
+                    if (!refinement.Changed)
+                    {
+                        break;
+                    }
+
+                    cancellation.Token.ThrowIfCancellationRequested();
+
+                    string passSummary =
+                        $"Refinement pass {passIndex + 1} removed " +
+                        $"{refinement.RemovedNoteCount} contradicted " +
+                        $"{(refinement.RemovedNoteCount == 1 ? "note" : "notes")}, " +
+                        $"corrected {refinement.CorrectedPitchCount} " +
+                        $"{(refinement.CorrectedPitchCount == 1 ? "pitch" : "pitches")}, " +
+                        $"merged {refinement.MergedContinuationCount} unverified " +
+                        $"{(refinement.MergedContinuationCount == 1 ? "retrigger" : "retriggers")}, " +
+                        $"accepted {refinement.AcceptedSilenceCount} " +
+                        $"{(refinement.AcceptedSilenceCount == 1 ? "silence decision" : "silence decisions")}, " +
+                        $"and cleared {refinement.ClearedBendCount} unsupported " +
+                        $"{(refinement.ClearedBendCount == 1 ? "bend" : "bends")}." +
+                        (refinement.RemovedTrailingNoteCount > 0
+                            ? $" Listen-back ending cleanup removed " +
+                              $"{refinement.RemovedTrailingNoteCount} uncertain " +
+                              $"trailing notes and shortened the draft by " +
+                              $"{refinement.RemovedTrailingSeconds:0.0}s."
+                            : string.Empty);
+
+                    refinementSummaries.Add(passSummary);
+
+                    SetStatus(
+                        $"Refining notes (pass {passIndex + 1} of " +
+                        $"{maximumRefinementPasses})...",
+                        Brushes.DodgerBlue);
+
+                    double passProgressStart =
+                        0.96 + passIndex *
+                        (0.04 / maximumRefinementPasses);
+
+                    double passProgressLength =
+                        0.04 / maximumRefinementPasses;
+
+                    UpdateAnalysisDiagnostics(
+                        passProgressStart,
+                        $"Automatic refinement pass {passIndex + 1}",
+                        passSummary);
+
+                    _previewWaveData = await Task.Run(
+                        () => GuitarTabPlaybackService.RenderWave(
+                            draft,
+                            cancellation.Token),
+                        cancellation.Token);
+
+                    Progress<double> refinementVerificationProgress = new(
+                        value =>
+                        {
+                            double overallProgress =
+                                passProgressStart +
+                                value * passProgressLength;
+
+                            InspectionProgressBar.Value = Math.Clamp(
+                                overallProgress * 100.0,
+                                96.0,
+                                100.0);
+
+                            UpdateAnalysisDiagnostics(
+                                overallProgress,
+                                $"Listen-back pass {passIndex + 2}",
+                                "Rechecking corrected pitches, note boundaries, and silence regions against the source");
+                        });
+
+                    verification = await
+                        _guitarTranscriptionVerificationService.VerifyAsync(
+                            _selectedAudioFilePath,
+                            draft,
+                            _previewWaveData,
+                            refinementVerificationProgress,
+                            cancellation.Token,
+                            draft.VerificationSourceWaveData);
+
+                    if (verification.Passed)
+                    {
+                        break;
+                    }
+                }
+
+                string refinementSummary = string.Join(
+                    " ",
+                    refinementSummaries);
+
                 if (!IsCurrentOperation(cancellation))
                 {
                     return;
                 }
 
                 _draft = draft;
+                _feedbackBaseline =
+                    _guitarTranscriptionFeedbackService.CaptureBaseline(
+                        draft);
                 _draft.Notes.CollectionChanged += DraftNotes_CollectionChanged;
                 DraftNotesGrid.ItemsSource = draft.Notes;
                 DraftReviewCard.Visibility = Visibility.Visible;
                 UpdateDraftSummary();
 
                 InspectionProgressBar.Value = 100.0;
-                SetStatus(
-                    $"Draft ready: {draft.Notes.Count:N0} notes at " +
-                    $"{draft.Tempo} BPM. Review low-confidence notes before export.",
-                    Brushes.LimeGreen);
+                string finalVerificationSummary = string.Join(
+                    " ",
+                    new[]
+                    {
+                        verification.Summary,
+                        timelineSummary,
+                        refinementSummary
+                    }.Where(value =>
+                        !string.IsNullOrWhiteSpace(value)));
+
+                UpdateAnalysisDiagnostics(
+                    1.0,
+                    "Extraction workflow complete",
+                    finalVerificationSummary);
+                _analysisStopwatch.Stop();
+
+                if (verification.Passed)
+                {
+                    SetStatus(
+                        finalVerificationSummary,
+                        Brushes.LimeGreen);
+                }
+                else
+                {
+                    string modelAdvice = draft.UsedModelBackedAnalysis
+                        ? string.Empty
+                        : " Install the optional AI runtime for the strongest mixed-song analysis.";
+
+                    SetStatus(
+                        finalVerificationSummary + modelAdvice,
+                        Brushes.OrangeRed);
+                }
             }
             catch (OperationCanceledException)
             {
+                if (IsCurrentOperation(cancellation))
+                {
+                    UpdateAnalysisDiagnostics(
+                        InspectionProgressBar.Value / 100.0,
+                        "Analysis canceled",
+                        "The active AI worker was stopped.");
+                    _analysisStopwatch.Stop();
+                }
+
                 ShowCanceledStatus(cancellation);
             }
             catch (Exception exception)
             {
                 if (IsCurrentOperation(cancellation))
                 {
+                    UpdateAnalysisDiagnostics(
+                        InspectionProgressBar.Value / 100.0,
+                        "Analysis failed",
+                        exception.Message);
+                    _analysisStopwatch.Stop();
+
                     ShowError(
                         "Guitar analysis could not create a draft. " +
                         exception.Message);
@@ -245,6 +480,119 @@ namespace tab_trainer
             {
                 EndOperation(cancellation);
             }
+        }
+
+        private void StartAnalysisDiagnostics()
+        {
+            _analysisStopwatch.Restart();
+            _analysisDebugEntries.Clear();
+            _lastAnalysisDebugSignature = null;
+            AnalysisDebugLogTextBox.Clear();
+
+            UpdateAnalysisDiagnostics(
+                0.0,
+                "Starting extraction workflow",
+                "Preparing the selected audio and analysis settings");
+        }
+
+        private void ReportTranscriptionProgress(
+            GuitarTranscriptionProgress progress)
+        {
+            UpdateAnalysisDiagnostics(
+                Math.Clamp(progress.Fraction * 0.92, 0.0, 0.92),
+                progress.Stage,
+                progress.Detail,
+                progress.CompletedUnits,
+                progress.TotalUnits,
+                progress.ProcessId,
+                progress.CpuTimeSeconds,
+                progress.WorkingSetBytes,
+                progress.WorkerElapsedSeconds);
+        }
+
+        private void UpdateAnalysisDiagnostics(
+            double workflowFraction,
+            string stage,
+            string detail,
+            int? completedUnits = null,
+            int? totalUnits = null,
+            int? processId = null,
+            double cpuTimeSeconds = 0.0,
+            long workingSetBytes = 0,
+            double workerElapsedSeconds = 0.0)
+        {
+            workflowFraction = Math.Clamp(workflowFraction, 0.0, 1.0);
+            double percent = workflowFraction * 100.0;
+
+            InspectionProgressBar.Value = percent;
+            AnalysisDebugProgressBar.Value = percent;
+            AnalysisDebugStageText.Text = stage;
+            AnalysisDebugPercentText.Text =
+                $"{percent:0.0}% of extraction workflow";
+            AnalysisDebugDetailText.Text = string.IsNullOrWhiteSpace(detail)
+                ? "No additional detail"
+                : detail;
+
+            AnalysisDebugWorkText.Text =
+                completedUnits.HasValue && totalUnits.HasValue
+                    ? $"Work item: {completedUnits.Value:N0} of {totalUnits.Value:N0}"
+                    : "Work item: stage-level progress";
+
+            string workerMemory = workingSetBytes > 0
+                ? $"{workingSetBytes / 1048576.0:0.0} MB RAM"
+                : "RAM sampling unavailable";
+
+            AnalysisDebugProcessText.Text = processId.HasValue
+                ? $"Worker PID {processId.Value} | CPU {cpuTimeSeconds:0.0}s | {workerMemory}"
+                : "Worker: in-process .NET analysis";
+
+            string workerElapsed = workerElapsedSeconds > 0.0
+                ? $" | AI worker {TimeSpan.FromSeconds(workerElapsedSeconds):mm\\:ss}"
+                : string.Empty;
+
+            AnalysisDebugElapsedText.Text =
+                $"Elapsed: {_analysisStopwatch.Elapsed:mm\\:ss}{workerElapsed}";
+
+            SetStatus($"{stage} — {percent:0.0}%", Brushes.DodgerBlue);
+
+            string signature = string.Join(
+                "|",
+                stage,
+                detail,
+                completedUnits,
+                totalUnits);
+
+            if (string.Equals(
+                    signature,
+                    _lastAnalysisDebugSignature,
+                    StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _lastAnalysisDebugSignature = signature;
+            string work = completedUnits.HasValue && totalUnits.HasValue
+                ? $" [{completedUnits.Value}/{totalUnits.Value}]"
+                : string.Empty;
+            string timestamp = _analysisStopwatch.Elapsed.ToString(
+                @"mm\:ss\.fff");
+
+            _analysisDebugEntries.Enqueue(
+                $"{timestamp}  " +
+                $"{percent,5:0.0}%  {stage}{work}" +
+                (string.IsNullOrWhiteSpace(detail)
+                    ? string.Empty
+                    : $" — {detail}"));
+
+            while (_analysisDebugEntries.Count > 250)
+            {
+                _analysisDebugEntries.Dequeue();
+            }
+
+            AnalysisDebugLogTextBox.Text = string.Join(
+                Environment.NewLine,
+                _analysisDebugEntries);
+            AnalysisDebugLogTextBox.ScrollToEnd();
         }
 
         private async void PlayDraftButton_Click(
@@ -305,6 +653,88 @@ namespace tab_trainer
                 Brushes.White);
         }
 
+        private async void VerifyDraftButton_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            if (_draft is null || _selectedAudioFilePath is null)
+            {
+                return;
+            }
+
+            DraftNotesGrid.CommitEdit(
+                DataGridEditingUnit.Cell,
+                exitEditingMode: true);
+
+            CancellationTokenSource cancellation = BeginOperation();
+            SetBusyState(true);
+            SetStatus(
+                "Rendering the edited draft for listen-back verification...",
+                Brushes.DodgerBlue);
+
+            try
+            {
+                _previewWaveData = await Task.Run(
+                    () => GuitarTabPlaybackService.RenderWave(
+                        _draft,
+                        cancellation.Token),
+                    cancellation.Token);
+
+                SetStatus(
+                    "Comparing every note and silence region with the source...",
+                    Brushes.DodgerBlue);
+
+                Progress<double> progress = new(
+                    value =>
+                        InspectionProgressBar.Value = Math.Clamp(
+                            value * 100.0,
+                            0.0,
+                            100.0));
+
+                GuitarTranscriptionVerificationReport verification =
+                    await _guitarTranscriptionVerificationService.VerifyAsync(
+                        _selectedAudioFilePath,
+                        _draft,
+                        _previewWaveData,
+                        progress,
+                        cancellation.Token,
+                        _draft.VerificationSourceWaveData);
+
+                if (!IsCurrentOperation(cancellation))
+                {
+                    return;
+                }
+
+                _isPreviewLoaded = false;
+                DraftNotesGrid.Items.Refresh();
+                UpdateDraftSummary();
+                InspectionProgressBar.Value = 100.0;
+
+                SetStatus(
+                    verification.Summary,
+                    verification.Passed
+                        ? Brushes.LimeGreen
+                        : Brushes.OrangeRed);
+            }
+            catch (OperationCanceledException)
+            {
+                ShowCanceledStatus(cancellation);
+            }
+            catch (Exception exception)
+            {
+                if (IsCurrentOperation(cancellation))
+                {
+                    ShowError(
+                        "Listen-back verification failed. " +
+                        exception.Message);
+                }
+            }
+            finally
+            {
+                EndOperation(cancellation);
+            }
+        }
+
         private void PlaybackPositionSlider_ValueChanged(
             object sender,
             RoutedPropertyChangedEventArgs<double> e)
@@ -333,6 +763,13 @@ namespace tab_trainer
             DraftNotesGrid.CommitEdit(
                 DataGridEditingUnit.Cell,
                 exitEditingMode: true);
+
+            if (!_draft.IsVerified)
+            {
+                ShowError(
+                    "This draft has not passed the required 95% listen-back verification. Correct it and choose Listen Back & Verify before export.");
+                return;
+            }
 
             SaveFileDialog dialog = new()
             {
@@ -373,6 +810,50 @@ namespace tab_trainer
             }
         }
 
+        private void SaveCorrectionsButton_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            if (_draft is null || _feedbackBaseline is null)
+            {
+                return;
+            }
+
+            DraftNotesGrid.CommitEdit(
+                DataGridEditingUnit.Cell,
+                exitEditingMode: true);
+
+            try
+            {
+                GuitarTranscriptionFeedbackSummary summary =
+                    _guitarTranscriptionFeedbackService.SaveCorrections(
+                        _draft,
+                        _feedbackBaseline);
+
+                SetStatus(
+                    $"Corrections saved locally: " +
+                    $"{summary.TimingMeanAbsoluteErrorMilliseconds:0} ms timing error, " +
+                    $"{summary.PitchCorrectionCount} pitch changes, " +
+                    $"{summary.FingeringCorrectionCount} fingering changes.",
+                    Brushes.LimeGreen);
+
+                MessageBox.Show(
+                    this,
+                    "The correction example was saved locally. " +
+                    "Tab Trainer did not copy the source audio.\n\n" +
+                    summary.FilePath,
+                    "Tab Extractor Feedback",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception exception)
+            {
+                ShowError(
+                    "The local correction example could not be saved. " +
+                    exception.Message);
+            }
+        }
+
         private void OpenInTrainerButton_Click(
             object sender,
             RoutedEventArgs e)
@@ -385,6 +866,13 @@ namespace tab_trainer
             DraftNotesGrid.CommitEdit(
                 DataGridEditingUnit.Cell,
                 exitEditingMode: true);
+
+            if (!_draft.IsVerified)
+            {
+                ShowError(
+                    "This draft has not passed the required 95% listen-back verification. Correct it and choose Listen Back & Verify first.");
+                return;
+            }
 
             ExtractedSong = _guitarTabScoreService.BuildSong(_draft);
             DialogResult = true;
@@ -445,6 +933,8 @@ namespace tab_trainer
             object sender,
             DataGridCellEditEndingEventArgs e)
         {
+            MarkDraftUnverified();
+
             Dispatcher.BeginInvoke(
                 () =>
                 {
@@ -459,6 +949,7 @@ namespace tab_trainer
             object? sender,
             NotifyCollectionChangedEventArgs e)
         {
+            MarkDraftUnverified();
             InvalidatePreview();
             UpdateDraftSummary();
         }
@@ -474,6 +965,27 @@ namespace tab_trainer
             _isPreviewLoaded = false;
             PlaybackPositionSlider.IsEnabled = false;
             PlayDraftButton.Content = "Play";
+        }
+
+        private void MarkDraftUnverified()
+        {
+            if (_draft is null)
+            {
+                return;
+            }
+
+            _draft.IsVerified = false;
+            _draft.VerificationSummary =
+                "Draft changed; listen-back verification is required again.";
+
+            foreach (GuitarTabNoteDraft note in _draft.Notes)
+            {
+                note.VerificationConfidence = 0.0;
+            }
+
+            ExportGuitarProButton.IsEnabled = false;
+            OpenInTrainerButton.IsEnabled = false;
+            VerifyDraftButton.IsEnabled = true;
         }
 
         private void PlaybackTimer_Tick(
@@ -547,10 +1059,82 @@ namespace tab_trainer
                 ? _draft.Notes.Average(note => note.Confidence)
                 : 0.0;
 
+            _draft.AverageTimingConfidence = _draft.Notes.Count > 0
+                ? _draft.Notes.Average(note => note.TimingConfidence)
+                : 0.0;
+
             DraftSummaryText.Text =
                 $"{_draft.Notes.Count:N0} notes  •  " +
                 $"{_draft.Tempo} BPM  •  " +
-                $"{_draft.AverageConfidence * 100.0:0}% average confidence";
+                $"{_draft.AverageConfidence * 100.0:0}% pitch  •  " +
+                $"{_draft.AverageTimingConfidence * 100.0:0}% timing";
+
+            DraftAnalysisDetailsText.Text =
+                $"{_draft.AnalysisDescription} • " +
+                $"verified against {_draft.VerificationSourceDescription} • " +
+                $"{_draft.RhythmDescription} • " +
+                $"{_draft.TempoConfidence * 100.0:0}% tempo • " +
+                (_draft.IsVerified
+                    ? $"VERIFIED {_draft.WholeSongConfidence * 100.0:0.0}% whole song / {_draft.SilenceConfidence * 100.0:0.0}% silence"
+                    : _draft.VerificationSummary);
+        }
+
+        private async Task UpdateModelAvailabilityAsync()
+        {
+            try
+            {
+                GuitarModelAvailability availability =
+                    await new GuitarModelTranscriptionService()
+                        .CheckAvailabilityAsync(CancellationToken.None);
+
+                if (_isClosing)
+                {
+                    return;
+                }
+
+                ModelStatusText.Text = availability.Message;
+                ModelStatusText.Foreground = availability.IsAvailable
+                    ? Brushes.LightGreen
+                    : Brushes.Goldenrod;
+            }
+            catch (Exception exception)
+            {
+                ModelStatusText.Text =
+                    "Optional AI model check failed: " + exception.Message;
+
+                ModelStatusText.Foreground = Brushes.Goldenrod;
+            }
+        }
+
+        private void AiRuntimeSetupButton_Click(
+            object sender,
+            RoutedEventArgs e)
+        {
+            const string setupCommand =
+                "python -m pip install demucs basic-pitch";
+
+            try
+            {
+                Clipboard.SetText(setupCommand);
+            }
+            catch (System.Runtime.InteropServices.ExternalException)
+            {
+                // The command is still visible in the dialog if the clipboard
+                // is temporarily owned by another application.
+            }
+
+            MessageBox.Show(
+                this,
+                "High Accuracy can use local Demucs guitar isolation and " +
+                "Spotify Basic Pitch transcription. Install a supported " +
+                "64-bit Python release, then run:\n\n" +
+                setupCommand +
+                "\n\nThe command has been copied when the clipboard was available. " +
+                "The first Demucs run downloads a large model and analysis " +
+                "can take several minutes on CPU.",
+                "Optional AI Runtime Setup",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
         }
 
         private void DisplayMetadata(
@@ -651,8 +1235,13 @@ namespace tab_trainer
 
             bool hasDraft = !isBusy && _draft is not null;
             PlayDraftButton.IsEnabled = hasDraft;
-            ExportGuitarProButton.IsEnabled = hasDraft;
-            OpenInTrainerButton.IsEnabled = hasDraft;
+            VerifyDraftButton.IsEnabled = hasDraft;
+            ExportGuitarProButton.IsEnabled =
+                hasDraft && _draft!.IsVerified;
+            SaveCorrectionsButton.IsEnabled =
+                hasDraft && _feedbackBaseline is not null;
+            OpenInTrainerButton.IsEnabled =
+                hasDraft && _draft!.IsVerified;
 
             if (isBusy)
             {
@@ -674,6 +1263,7 @@ namespace tab_trainer
             }
 
             _draft = null;
+            _feedbackBaseline = null;
             _previewWaveData = null;
             _isPreviewLoaded = false;
             DraftNotesGrid.ItemsSource = null;

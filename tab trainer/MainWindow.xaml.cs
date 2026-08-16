@@ -1,6 +1,8 @@
 ﻿using Microsoft.Win32;
 using System;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using tab_trainer.Data;
@@ -29,8 +31,16 @@ namespace tab_trainer
             _practiceModeController = new();
         private readonly PlaybackLoopController
             _playbackLoopController = new();
+        private readonly GuitarTabPlaybackService
+            _referenceAudioPlayback = new();
 
         private bool _isPerformanceInputRunning;
+        private bool _isReferenceAudioPrepared;
+        private bool _isClosing;
+        private double _lastReferenceSyncPlaybackTime =
+            double.NegativeInfinity;
+        private CancellationTokenSource?
+            _referenceAudioRenderCancellation;
 
         public MainWindow()
         {
@@ -157,10 +167,16 @@ namespace tab_trainer
             _practiceModeController.Reset(
                 activationSongTime);
 
+            bool isReferencePlaybackRequested =
+                ReferenceAudioToggle.IsChecked == true;
+
             bool isEvaluationActive =
+                !isReferencePlaybackRequested &&
                 StartPerformanceInput();
 
             _playbackSession.Start();
+            SynchronizeReferenceAudio(
+                forceSeek: true);
 
             UpdateStatus(
                 GetPlaybackStartedMessage(
@@ -175,6 +191,7 @@ namespace tab_trainer
             RoutedEventArgs e)
         {
             _playbackSession.Stop();
+            _referenceAudioPlayback.Pause();
             StopPerformanceInput();
 
             _practiceModeController.Reset(
@@ -190,6 +207,7 @@ namespace tab_trainer
             RoutedEventArgs e)
         {
             _playbackSession.Reset();
+            _referenceAudioPlayback.Stop();
             StopPerformanceInput();
 
             _performanceEvaluator.Reset(
@@ -248,6 +266,12 @@ namespace tab_trainer
             if (shouldPracticeWait)
             {
                 _playbackSession.Pause();
+                _referenceAudioPlayback.Pause();
+            }
+            else
+            {
+                SynchronizeReferenceAudio(
+                    forceSeek: false);
             }
 
             bool noteDisplayed =
@@ -267,6 +291,7 @@ namespace tab_trainer
             }
 
             _playbackSession.Complete();
+            _referenceAudioPlayback.Stop();
             StopPerformanceInput();
 
             _practiceModeController.Reset(
@@ -300,6 +325,7 @@ namespace tab_trainer
             if (_playbackSession.IsRunning)
             {
                 _playbackSession.Stop();
+                _referenceAudioPlayback.Pause();
                 StopPerformanceInput();
 
                 _practiceModeController.Reset(
@@ -357,6 +383,7 @@ namespace tab_trainer
             if (_playbackSession.IsRunning)
             {
                 _playbackSession.Stop();
+                _referenceAudioPlayback.Pause();
                 StopPerformanceInput();
 
                 _practiceModeController.Reset(
@@ -457,9 +484,28 @@ namespace tab_trainer
             _practiceModeController.Enable(
                 activationSongTime);
 
+            if (ReferenceAudioToggle.IsChecked == true)
+            {
+                ReferenceAudioToggle.IsChecked = false;
+            }
+
+            bool hasPracticeInput =
+                _isPerformanceInputRunning ||
+                !_playbackSession.IsRunning ||
+                StartPerformanceInput();
+
+            if (_isPerformanceInputRunning)
+            {
+                _referenceAudioPlayback.Pause();
+            }
+
             UpdateStatus(
-                "Practice Mode enabled",
-                StatusKind.Information);
+                hasPracticeInput
+                    ? "Practice Mode enabled"
+                    : "Practice Mode enabled — select an input device to score notes",
+                hasPracticeInput
+                    ? StatusKind.Information
+                    : StatusKind.Warning);
         }
 
         private void PracticeModeToggle_Unchecked(
@@ -472,10 +518,55 @@ namespace tab_trainer
                 PlaybackState.Paused)
             {
                 _playbackSession.Resume();
+                SynchronizeReferenceAudio(
+                    forceSeek: true);
             }
 
             UpdateStatus(
                 "Practice Mode disabled",
+                StatusKind.Information);
+        }
+
+        private void ReferenceAudioToggle_Checked(
+            object sender,
+            RoutedEventArgs e)
+        {
+            if (_loadedSong is null)
+            {
+                return;
+            }
+
+            if (_playbackSession.IsRunning &&
+                _isPerformanceInputRunning)
+            {
+                StopPerformanceInput();
+            }
+
+            SynchronizeReferenceAudio(
+                forceSeek: true);
+
+            UpdateStatus(
+                _isReferenceAudioPrepared
+                    ? "Guitar reference audio enabled"
+                    : "Preparing guitar reference audio...",
+                StatusKind.Information);
+        }
+
+        private void ReferenceAudioToggle_Unchecked(
+            object sender,
+            RoutedEventArgs e)
+        {
+            _referenceAudioPlayback.Pause();
+
+            if (_loadedSong is null)
+            {
+                return;
+            }
+
+            UpdateStatus(
+                _playbackSession.IsRunning
+                    ? "Guitar reference audio muted — restart playback to resume scoring"
+                    : "Guitar reference audio muted",
                 StatusKind.Information);
         }
 
@@ -630,6 +721,9 @@ namespace tab_trainer
                 Highway.GetPlaybackTime(
                     songTimeSeconds));
 
+            SeekReferenceAudio(
+                songTimeSeconds);
+
             Highway.SeekToSongTime(
                 songTimeSeconds);
 
@@ -646,6 +740,8 @@ namespace tab_trainer
                 PlaybackState.Paused)
             {
                 _playbackSession.Resume();
+                SynchronizeReferenceAudio(
+                    forceSeek: true);
             }
 
             if (announce)
@@ -682,6 +778,8 @@ namespace tab_trainer
             LoopToggle.IsEnabled = Highway.HasPlayableNotes;
             LoopToggle.IsChecked = false;
 
+            BeginReferenceAudioPreparation(song);
+
             UpdateLoopPresentation();
 
             if (!Highway.HasPlayableNotes)
@@ -696,6 +794,166 @@ namespace tab_trainer
             UpdateStatus(
                 successMessage,
                 StatusKind.Success);
+        }
+
+        private void BeginReferenceAudioPreparation(
+            Song song)
+        {
+            _referenceAudioRenderCancellation?.Cancel();
+            _referenceAudioRenderCancellation?.Dispose();
+            _referenceAudioRenderCancellation = null;
+
+            _referenceAudioPlayback.Unload();
+            _isReferenceAudioPrepared = false;
+            ReferenceAudioToggle.IsEnabled = false;
+
+            if (!Highway.HasPlayableNotes)
+            {
+                return;
+            }
+
+            CancellationTokenSource cancellation = new();
+            _referenceAudioRenderCancellation = cancellation;
+
+            _ = PrepareReferenceAudioAsync(
+                song,
+                cancellation);
+        }
+
+        private async Task PrepareReferenceAudioAsync(
+            Song song,
+            CancellationTokenSource cancellation)
+        {
+            try
+            {
+                byte[] waveData = await Task.Run(
+                    () => GuitarTabPlaybackService.RenderWave(
+                        song,
+                        cancellation.Token),
+                    cancellation.Token);
+
+                cancellation.Token.ThrowIfCancellationRequested();
+
+                if (_isClosing ||
+                    !ReferenceEquals(
+                        _referenceAudioRenderCancellation,
+                        cancellation))
+                {
+                    return;
+                }
+
+                _referenceAudioPlayback.LoadWave(waveData);
+                _isReferenceAudioPrepared = true;
+                ReferenceAudioToggle.IsEnabled = true;
+
+                SynchronizeReferenceAudio(
+                    forceSeek: true);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception exception)
+            {
+                if (_isClosing ||
+                    !ReferenceEquals(
+                        _referenceAudioRenderCancellation,
+                        cancellation))
+                {
+                    return;
+                }
+
+                _isReferenceAudioPrepared = false;
+                ReferenceAudioToggle.IsEnabled = false;
+
+                UpdateStatus(
+                    "Guitar reference audio could not be prepared: " +
+                    exception.Message,
+                    StatusKind.Warning);
+            }
+        }
+
+        private void SeekReferenceAudio(
+            double songTimeSeconds)
+        {
+            if (!_isReferenceAudioPrepared)
+            {
+                return;
+            }
+
+            _referenceAudioPlayback.Pause();
+            _referenceAudioPlayback.PositionSeconds =
+                songTimeSeconds;
+
+            _lastReferenceSyncPlaybackTime =
+                double.NegativeInfinity;
+
+            SynchronizeReferenceAudio(
+                forceSeek: true);
+        }
+
+        private void SynchronizeReferenceAudio(
+            bool forceSeek)
+        {
+            bool isScoredPractice =
+                _practiceModeController.IsEnabled &&
+                _isPerformanceInputRunning;
+
+            if (!_isReferenceAudioPrepared ||
+                ReferenceAudioToggle.IsChecked != true ||
+                isScoredPractice ||
+                _playbackSession.State != PlaybackState.Playing)
+            {
+                _referenceAudioPlayback.Pause();
+                return;
+            }
+
+            double playbackTimeSeconds =
+                _playbackSession.CurrentTimeSeconds;
+
+            double songTimeSeconds =
+                Highway.GetSongPlaybackTime(
+                    playbackTimeSeconds);
+
+            if (songTimeSeconds < 0.0)
+            {
+                _referenceAudioPlayback.Pause();
+                _referenceAudioPlayback.PositionSeconds = 0.0;
+                return;
+            }
+
+            if (songTimeSeconds >=
+                _referenceAudioPlayback.DurationSeconds - 0.01)
+            {
+                _referenceAudioPlayback.Pause();
+                return;
+            }
+
+            bool shouldCheckDrift =
+                forceSeek ||
+                !_referenceAudioPlayback.IsPlaying ||
+                playbackTimeSeconds -
+                    _lastReferenceSyncPlaybackTime >= 1.0;
+
+            if (shouldCheckDrift)
+            {
+                double driftSeconds = Math.Abs(
+                    _referenceAudioPlayback.PositionSeconds -
+                    songTimeSeconds);
+
+                if (forceSeek || driftSeconds > 0.25)
+                {
+                    _referenceAudioPlayback.PositionSeconds =
+                        songTimeSeconds;
+                }
+
+                _lastReferenceSyncPlaybackTime =
+                    playbackTimeSeconds;
+            }
+
+            if (!_referenceAudioPlayback.IsPlaying)
+            {
+                _referenceAudioPlayback.Play();
+            }
         }
 
         private double GetCurrentSongTime()
@@ -790,6 +1048,13 @@ namespace tab_trainer
         private string GetPlaybackStartedMessage(
             bool isEvaluationActive)
         {
+            if (ReferenceAudioToggle.IsChecked == true)
+            {
+                return _isReferenceAudioPrepared
+                    ? "Playback started — real-guitar reference enabled"
+                    : "Playback started — preparing real-guitar reference audio";
+            }
+
             if (!isEvaluationActive)
             {
                 return _practiceModeController.IsEnabled
@@ -849,6 +1114,8 @@ namespace tab_trainer
                                 .TryCompleteWaitingNote())
                         {
                             _playbackSession.Resume();
+                            SynchronizeReferenceAudio(
+                                forceSeek: true);
 
                             UpdateStatus(
                                 "Correct — continuing Practice Mode",
@@ -907,6 +1174,7 @@ namespace tab_trainer
             object? sender,
             EventArgs e)
         {
+            _isClosing = true;
             CompositionTarget.Rendering -= OnRendering;
 
             TabTimeline.SeekRequested -=
@@ -919,6 +1187,10 @@ namespace tab_trainer
                 TabTimeline_LoopEndRequested;
 
             _playbackSession.Stop();
+            _referenceAudioRenderCancellation?.Cancel();
+            _referenceAudioRenderCancellation?.Dispose();
+            _referenceAudioRenderCancellation = null;
+            _referenceAudioPlayback.Dispose();
             StopPerformanceInput();
 
             _performanceDetectionService.DetectionAvailable -=

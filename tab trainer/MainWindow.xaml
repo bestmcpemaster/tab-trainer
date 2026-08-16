@@ -382,6 +382,16 @@
                         Style="{StaticResource TransportButtonStyle}"
                         Click="StartButton_Click"/>
 
+                    <ToggleButton
+                        x:Name="ReferenceAudioToggle"
+                        Content="Guitar Audio"
+                        ToolTip="Play the real-guitar reference with the tab; turn off while scoring through speakers and a microphone"
+                        Style="{StaticResource LoopToggleStyle}"
+                        IsChecked="False"
+                        IsEnabled="False"
+                        Checked="ReferenceAudioToggle_Checked"
+                        Unchecked="ReferenceAudioToggle_Unchecked"/>
+
                     <Button
                         Content="■ Stop"
                         ToolTip="Stop playback"

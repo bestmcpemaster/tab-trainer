@@ -1,6 +1,6 @@
 # Tab Trainer Takeover Guide
 
-Updated: August 14, 2026
+Updated: August 15, 2026
 
 ## Project identity
 
@@ -15,12 +15,19 @@ do not commit unless the user explicitly asks.
 ## Current repository state
 
 - Branch: `0.5.2`
-- Local `0.5.2` is four commits ahead of `origin/0.5.2`.
-- The complete Tab Extractor vertical slice is implemented in the working tree
-  but has not been committed.
-- Last verified build: 0 errors and 0 warnings. The deterministic smoke suite,
-  audio transcription, Guitar Pro round trip, synthesized WAV rendering, and
-  hidden-window checks all pass.
+- Local `0.5.2` is five commits ahead of `origin/0.5.2`.
+- The complete Tab Extractor vertical slice was committed as `309f0bf`.
+- Main-trainer real-guitar reference playback is implemented in the working
+  tree but has not been committed.
+- Last verified build: 0 errors and 0 warnings. The timing regression reports
+  the intended 100 BPM, aligns all 20 expected attacks at 14.6 ms mean error,
+  and passes straight, triplet/swing, and unquantized timing checks. The
+  listen-back regression passes an identical source/render pair at 98.1%
+  whole-song, 98.0% minimum-note, and 98.2% minimum-silence confidence, while
+  correctly rejecting both a wrong pitch and a missing note.
+- This computer currently has no Python runtime. The optional Demucs + Basic
+  Pitch integration is implemented and falls back safely, but its model path
+  still needs runtime installation and real-song validation.
 
 ## Completed milestones
 
@@ -48,17 +55,57 @@ do not commit unless the user explicitly asks.
 - Per-pitch persistence filtering to reject string-slide false detections
 - Static tab overview with scrubbing, playhead, and loop markers
 - Loop start, loop end, and loop enable controls
+- Optional real-guitar reference audio for imported and extracted tabs
+- Background rendering synchronized to the existing lead-in, start, stop,
+  seeking, looping, and Practice Mode transport
+- Scoring and reference-listening modes remain separate so speaker playback
+  cannot satisfy microphone evaluation
 
 ### Tab Extractor
 
 - Dedicated `Tab Extractor` top-menu window
 - WAV, FLAC, MP3, M4A/AAC decoding and signal inspection
 - High-resolution harmonic-salience analysis normalized to 44.1 kHz PCM
-- Tempo estimation and sixteenth-note rhythm quantization
+- Dual-resolution analysis: 2,048-sample transient windows own note attacks,
+  while the longer spectral window owns low-note and chord pitch accuracy
+- Confidence-rated attack alignment compensates for the centered pitch window
+- Tempo-map estimation with half/double-tempo disambiguation and a straight
+  rhythm preference when a triplet interpretation is equally plausible
+- Adaptive straight, triplet, and swing quantization that preserves uncertain
+  performed timing; explicit performed-timing and strict-sixteenth modes
+- Strummed chord grouping across a 75 ms attack spread
+- Optional local Demucs `htdemucs_6s` guitar isolation followed by Spotify
+  Basic Pitch polyphonic note and pitch-bend transcription
+- Safe native High Accuracy fallback when the optional Python models are absent
+- Model-backed analysis retains the isolated Demucs guitar stem for timing and
+  listen-back verification instead of comparing a guitar-only render directly
+  with vocals, drums, bass, and other pitched instruments in the full mix
 - Confidence-rated six-string string/fret assignment for notes and chords up to
   six simultaneous strings
+- Whole-phrase dynamic-programming string/fret selection with chord
+  playability, hand-position continuity, repeated-pitch string continuity, and
+  same-string legato preferences
 - Continuous pitch-contour and pick-transient tracking for conservative bend,
-  hammer-on, and pull-off inference
+  hammer-on, pull-off, slide, and vibrato inference
+- Timing confidence displayed independently from pitch confidence
+- A mandatory listen-back pass compares the synthesized tab with the isolated
+  guitar stem when available, or with the original source as a conservative
+  fallback
+- Every note is independently rated for pitch, timing, duration, technique,
+  and playable string/fret assignment; the note's verified confidence is the
+  lowest of those aspects
+- Expected silence is measured in consecutive regions so a missed source note
+  is treated as unexplained activity rather than silently exported as a rest
+- Guitar Pro export and Tab Trainer handoff remain disabled unless every note,
+  every silence region, and the whole-song score are each at least 95%
+- Any manual edit invalidates verification and requires `Listen Back & Verify`
+  again before export
+- Exported notation and extracted Trainer songs start at the first verified
+  guitar note, preventing an audio-file intro offset from becoming empty
+  measures in Guitar Pro or TuxGuitar
+- Local, user-triggered correction records with timing mean absolute error and
+  pitch, fingering, technique, added-note, and removed-note measurements; source
+  audio is never copied into the feedback store
 - Editable note table for start, length, string, and fret corrections
 - Real DI electric-guitar sample preview with pitch anchors, three round
   robins, stable medium-force articulation, a transparent anti-clipping mix
@@ -106,18 +153,23 @@ thresholds for the available rig without claiming broader hardware validation.
 2. Run and document the direct-input and PC-microphone validation above.
 3. Adjust detection thresholds only when a repeatable real-input failure is
    identified.
-4. Integrate synthesized guitar playback for imported and generated tabs into
-   the main trainer transport. Playback
-   must use the existing transport, speed, seeking, looping, Practice Mode, and
-   highway timing rather than creating a separate playback clock.
-5. Improve mixed-song extraction with a true guitar-isolation model and add
-   technique inference for slides, muting, and vibrato.
-6. Add OGG decoding when a compatible decoder dependency is available.
-7. Build a dedicated chord-practice window separate from normal tab playback.
-8. Add performance results and coaching feedback for missed, wrong, or muted
+4. With explicit approval for the large dependency download, install a
+   supported 64-bit Python runtime plus `demucs` and `basic-pitch`, then validate
+   the implemented model path against authorized full-song audio.
+5. Build a small labeled regression corpus from direct guitar, PC-mic amp,
+   isolated guitar, and full mixes. Save user corrections and track onset,
+   pitch, chord-set, string/fret, and technique accuracy by signal path.
+6. Calibrate the 95% verification scores against the labeled real-input corpus;
+   the gate is deliberately strict and must not be weakened merely to increase
+   the pass rate.
+7. Add palm-mute inference after the correction corpus provides enough real
+   examples to distinguish muting from naturally short notes.
+8. Add OGG decoding when a compatible decoder dependency is available.
+9. Build a dedicated chord-practice window separate from normal tab playback.
+10. Add performance results and coaching feedback for missed, wrong, or muted
    notes.
-9. Consider optional wrong-note string feedback only if explicitly requested.
-10. Later tutor modes may include scale practice and ear training.
+11. Consider optional wrong-note string feedback only if explicitly requested.
+12. Later tutor modes may include scale practice and ear training.
 
 ## Song analysis and reference playback direction
 
@@ -132,12 +184,13 @@ describe its ownership boundaries plus later accuracy and playback upgrades.
 - Accept WAV, FLAC, MP3, and M4A/AAC audio that the user is authorized to
   analyze. OGG remains a later decoder addition.
 - Normalize supported formats to a shared PCM analysis format.
-- Current mixed-song analysis follows dominant pitched energy. Add true guitar
-  isolation when a suitable local model is selected.
-- Current analysis infers tempo, pitches, quantized rhythm, standard-tuning
-  string/fret positions, bends, hammer-ons, and pull-offs with confidence
-  ratings. Slides, muting, vibrato, and a true guitar-isolation model remain
-  later accuracy milestones.
+- High Accuracy first attempts the bundled local bridge to Demucs
+  `htdemucs_6s` and Spotify Basic Pitch. If Python or either package is absent,
+  it reports the fallback and runs the improved deterministic analyzer.
+- Analysis separately owns attack timing, pitch tracking, tempo maps, adaptive
+  rhythm, whole-phrase string/fret positions, bends, hammer-ons, pull-offs,
+  slides, and vibrato with confidence ratings. Palm muting remains a later
+  labeled-data milestone.
 - Treat generated notation as an editable draft rather than guaranteed-perfect
   tablature.
 - Build the result as an alphaTab score and export it with `Gp7Exporter`.
@@ -153,6 +206,10 @@ describe its ownership boundaries plus later accuracy and playback upgrades.
   vibrato, and release articulations remain later realism upgrades.
 - Keep synthesized reference playback separate from microphone capture and
   performance evaluation.
+- Main-trainer reference playback is prepared in the background and uses the
+  existing `PlaybackSession` as its only clock. The `Guitar Audio` transport
+  toggle switches from live scoring to reference listening while playback is
+  active; Practice Mode turns the reference off before microphone evaluation.
 
 ### Tab Extractor window workflow
 
@@ -160,9 +217,13 @@ describe its ownership boundaries plus later accuracy and playback upgrades.
 2. Display file metadata and validate the format.
 3. Choose the guitar part or extraction options when needed.
 4. Analyze with visible progress and cancellation.
-5. Review confidence, tuning, tempo, measures, and the editable draft tab.
-6. Preview the result with synthesized guitar playback.
-7. Send the draft to Tab Trainer or export it as a Guitar Pro `.gp` file.
+5. Render the draft and listen back against the isolated guitar stem or source.
+6. Require at least 95% for pitch, timing, duration, technique, fingering,
+   every note, every silence region, and the whole song.
+7. Review confidence, tuning, tempo, measures, and any withheld draft notes.
+8. Correct uncertain notes, then run `Listen Back & Verify` again.
+9. Preview the verified result with synthesized guitar playback.
+10. Send only a verified draft to Tab Trainer or export it as Guitar Pro `.gp`.
 
 ## Important product constraints
 

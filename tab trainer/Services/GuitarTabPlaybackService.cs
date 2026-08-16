@@ -1,6 +1,8 @@
 using NAudio.Wave;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using tab_trainer.Models;
 
@@ -72,6 +74,180 @@ namespace tab_trainer.Services
                 cancellationToken);
         }
 
+        public static byte[] RenderWave(
+            Song song,
+            CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(song);
+
+            List<SongNote> songNotes = song.Tracks
+                .SelectMany(track => track.Measures)
+                .SelectMany(measure => measure.Beats)
+                .SelectMany(beat => beat.Notes)
+                .Where(note =>
+                    note.StringNumber >= 1 &&
+                    note.StringNumber <= 6 &&
+                    note.Fret >= 0 &&
+                    note.Fret <= 24)
+                .OrderBy(note => note.StartTimeSeconds)
+                .ThenBy(note => note.StringNumber)
+                .ToList();
+
+            GuitarTabDraft draft = new()
+            {
+                Title = song.Title,
+                Tempo = song.Tempo,
+                DurationSeconds = songNotes.Count == 0
+                    ? 0.0
+                    : songNotes.Max(note =>
+                        note.StartTimeSeconds +
+                        Math.Max(0.10, note.DurationSeconds))
+            };
+
+            List<MappedSongNote> mappedNotes = new();
+
+            foreach (SongNote songNote in songNotes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                GuitarTabNoteDraft draftNote = new()
+                    {
+                        StartTimeSeconds = songNote.StartTimeSeconds,
+                        DurationSeconds = songNote.DurationSeconds,
+                        StringNumber = songNote.StringNumber,
+                        Fret = songNote.Fret,
+                        Confidence = Math.Clamp(
+                            songNote.Velocity / 127.0,
+                            0.0,
+                            1.0),
+                        IsHammerOn = songNote.IsHammerOn,
+                        IsPullOff = songNote.IsPullOff,
+                        IsSlide = songNote.IsSlide,
+                        SlideSemitones = songNote.SlideSemitones,
+                        IsBend = songNote.IsBend,
+                        BendSemitones = songNote.BendSemitones,
+                        HasVibrato = songNote.HasVibrato
+                    };
+
+                draft.Notes.Add(draftNote);
+                mappedNotes.Add(
+                    new MappedSongNote(
+                        songNote,
+                        draftNote));
+            }
+
+            MergeTiedNotes(
+                draft,
+                mappedNotes);
+
+            foreach (IGrouping<int, GuitarTabNoteDraft> stringGroup in
+                     draft.Notes.GroupBy(note => note.StringNumber))
+            {
+                List<GuitarTabNoteDraft> ordered = stringGroup
+                    .OrderBy(note => note.StartTimeSeconds)
+                    .ToList();
+
+                for (int index = 0; index < ordered.Count - 1; index++)
+                {
+                    GuitarTabNoteDraft origin = ordered[index];
+                    GuitarTabNoteDraft destination = ordered[index + 1];
+
+                    if (!origin.IsHammerOn && !origin.IsPullOff)
+                    {
+                        continue;
+                    }
+
+                    double originEnd =
+                        origin.StartTimeSeconds +
+                        origin.DurationSeconds;
+
+                    if (destination.StartTimeSeconds <= originEnd + 0.15)
+                    {
+                        destination.IsLegatoDestination = true;
+                    }
+                }
+            }
+
+            return RenderWave(
+                draft,
+                cancellationToken);
+        }
+
+        private static void MergeTiedNotes(
+            GuitarTabDraft draft,
+            IEnumerable<MappedSongNote> mappedNotes)
+        {
+            foreach (IGrouping<int, MappedSongNote> stringGroup in
+                     mappedNotes.GroupBy(item =>
+                         item.Source.StringNumber))
+            {
+                List<MappedSongNote> ordered = stringGroup
+                    .OrderBy(item =>
+                        item.Source.StartTimeSeconds)
+                    .ToList();
+
+                for (int index = 0; index < ordered.Count - 1; index++)
+                {
+                    MappedSongNote current = ordered[index];
+                    MappedSongNote next = ordered[index + 1];
+
+                    double currentEnd =
+                        current.Draft.StartTimeSeconds +
+                        current.Draft.DurationSeconds;
+
+                    bool isTieContinuation =
+                        current.Source.IsTie ||
+                        next.Source.IsTie;
+
+                    if (!isTieContinuation ||
+                        current.Source.Fret != next.Source.Fret ||
+                        next.Source.StartTimeSeconds > currentEnd + 0.05)
+                    {
+                        continue;
+                    }
+
+                    double mergedEnd = Math.Max(
+                        currentEnd,
+                        next.Draft.StartTimeSeconds +
+                            next.Draft.DurationSeconds);
+
+                    current.Draft.DurationSeconds =
+                        mergedEnd -
+                        current.Draft.StartTimeSeconds;
+
+                    current.Draft.IsHammerOn |=
+                        next.Draft.IsHammerOn;
+
+                    current.Draft.IsPullOff |=
+                        next.Draft.IsPullOff;
+
+                    current.Draft.IsSlide |=
+                        next.Draft.IsSlide;
+
+                    if (next.Draft.IsSlide)
+                    {
+                        current.Draft.SlideSemitones =
+                            next.Draft.SlideSemitones;
+                    }
+
+                    current.Draft.HasVibrato |=
+                        next.Draft.HasVibrato;
+
+                    if (next.Draft.IsBend)
+                    {
+                        current.Draft.IsBend = true;
+                        current.Draft.BendSemitones = Math.Max(
+                            current.Draft.BendSemitones,
+                            next.Draft.BendSemitones);
+                    }
+
+                    draft.Notes.Remove(next.Draft);
+                    ordered.RemoveAt(index + 1);
+                    index--;
+                }
+            }
+        }
+
         public void LoadWave(
             byte[] waveData)
         {
@@ -124,6 +300,12 @@ namespace tab_trainer.Services
             {
                 _reader.CurrentTime = TimeSpan.Zero;
             }
+        }
+
+        public void Unload()
+        {
+            ThrowIfDisposed();
+            DisposePlaybackResources();
         }
 
         public void Dispose()
@@ -234,5 +416,9 @@ namespace tab_trainer.Services
                 _isDisposed,
                 this);
         }
+
+        private sealed record MappedSongNote(
+            SongNote Source,
+            GuitarTabNoteDraft Draft);
     }
 }

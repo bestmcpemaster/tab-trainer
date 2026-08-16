@@ -45,6 +45,141 @@ namespace tab_trainer.Services
             IProgress<double>? progress,
             CancellationToken cancellationToken)
         {
+            return TranscribeAsync(
+                filePath,
+                new GuitarTranscriptionOptions(),
+                progress,
+                cancellationToken);
+        }
+
+        internal Task<GuitarSongTimingDiagnostic> DiagnoseTimingAsync(
+            string filePath,
+            CancellationToken cancellationToken)
+        {
+            return Task.Run(
+                () =>
+                {
+                    DecodedAudio audio = DecodeMono(
+                        filePath,
+                        progress: null,
+                        cancellationToken);
+
+                    GuitarTimingAnalysis timing =
+                        new GuitarOnsetTimingService().Analyze(
+                            audio.Samples,
+                            audio.SampleRate,
+                            cancellationToken);
+
+                    int bucketSampleCount = Math.Max(
+                        1,
+                        audio.SampleRate / 4);
+
+                    List<double> bucketRms = new();
+                    for (int first = 0;
+                         first < audio.Samples.Length;
+                         first += bucketSampleCount)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        int last = Math.Min(
+                            audio.Samples.Length,
+                            first + bucketSampleCount);
+                        double sum = 0.0;
+
+                        for (int index = first; index < last; index++)
+                        {
+                            sum += audio.Samples[index] *
+                                audio.Samples[index];
+                        }
+
+                        bucketRms.Add(Math.Sqrt(
+                            sum / Math.Max(1, last - first)));
+                    }
+
+                    double[] sortedRms = bucketRms
+                        .OrderBy(value => value)
+                        .ToArray();
+
+                    double floor = GetPercentile(sortedRms, 0.10);
+                    double typicalPeak = GetPercentile(sortedRms, 0.95);
+                    double activeThreshold = Math.Max(
+                        0.0005,
+                        floor + (typicalPeak - floor) * 0.04);
+
+                    int firstActiveBucket = bucketRms.FindIndex(
+                        value => value >= activeThreshold);
+                    int lastActiveBucket = bucketRms.FindLastIndex(
+                        value => value >= activeThreshold);
+
+                    return new GuitarSongTimingDiagnostic(
+                        audio.DurationSeconds,
+                        audio.SampleRate,
+                        CalculateRms(audio.Samples),
+                        floor,
+                        typicalPeak,
+                        activeThreshold,
+                        firstActiveBucket < 0
+                            ? null
+                            : firstActiveBucket * 0.25,
+                        lastActiveBucket < 0
+                            ? null
+                            : Math.Min(
+                                audio.DurationSeconds,
+                                (lastActiveBucket + 1) * 0.25),
+                        timing.Tempo,
+                        timing.TempoConfidence,
+                        timing.OnsetCount,
+                        timing.FirstOnsetTimeSeconds,
+                        timing.LastOnsetTimeSeconds,
+                        timing.TempoMap.Select(segment =>
+                            new GuitarTempoSegmentDiagnostic(
+                                segment.StartTimeSeconds,
+                                segment.EndTimeSeconds,
+                                segment.Tempo,
+                                segment.Confidence))
+                            .ToArray());
+                },
+                cancellationToken);
+
+            static double GetPercentile(
+                IReadOnlyList<double> sortedValues,
+                double percentile)
+            {
+                if (sortedValues.Count == 0)
+                {
+                    return 0.0;
+                }
+
+                int index = Math.Clamp(
+                    (int)Math.Round(
+                        (sortedValues.Count - 1) * percentile),
+                    0,
+                    sortedValues.Count - 1);
+
+                return sortedValues[index];
+            }
+        }
+
+        public async Task<GuitarTabDraft> TranscribeAsync(
+            string filePath,
+            GuitarTranscriptionOptions options,
+            IProgress<double>? progress,
+            CancellationToken cancellationToken)
+        {
+            return await TranscribeAsync(
+                filePath,
+                options,
+                progress,
+                detailedProgress: null,
+                cancellationToken);
+        }
+
+        public async Task<GuitarTabDraft> TranscribeAsync(
+            string filePath,
+            GuitarTranscriptionOptions options,
+            IProgress<double>? progress,
+            IProgress<GuitarTranscriptionProgress>? detailedProgress,
+            CancellationToken cancellationToken)
+        {
             if (string.IsNullOrWhiteSpace(filePath))
             {
                 throw new ArgumentException(
@@ -59,25 +194,72 @@ namespace tab_trainer.Services
                     filePath);
             }
 
-            return Task.Run(
+            GuitarModelTranscriptionResult? modelResult = null;
+            IProgress<double>? localProgress = progress;
+            IProgress<GuitarTranscriptionProgress>? localDetailedProgress =
+                detailedProgress;
+
+            if (options.AnalysisMode == GuitarAnalysisMode.HighAccuracy &&
+                options.PreferModelBackedAnalysis)
+            {
+                modelResult = await new GuitarModelTranscriptionService()
+                    .TryTranscribeAsync(
+                        filePath,
+                        progress,
+                        cancellationToken,
+                        detailedProgress);
+
+                localProgress = progress is null
+                    ? null
+                    : new Progress<double>(value =>
+                        progress.Report(0.72 + value * 0.27));
+
+                localDetailedProgress = detailedProgress is null
+                    ? null
+                    : new Progress<GuitarTranscriptionProgress>(value =>
+                        detailedProgress.Report(value with
+                        {
+                            Fraction = Math.Clamp(
+                                0.72 + value.Fraction * 0.27,
+                                0.72,
+                                0.99)
+                        }));
+            }
+
+            return await Task.Run(
                 () => Transcribe(
                     filePath,
-                    progress,
+                    options,
+                    modelResult,
+                    localProgress,
+                    localDetailedProgress,
                     cancellationToken),
                 cancellationToken);
         }
 
         private static GuitarTabDraft Transcribe(
             string filePath,
+            GuitarTranscriptionOptions options,
+            GuitarModelTranscriptionResult? modelResult,
             IProgress<double>? progress,
+            IProgress<GuitarTranscriptionProgress>? detailedProgress,
             CancellationToken cancellationToken)
         {
             progress?.Report(0.0);
+            detailedProgress?.Report(new GuitarTranscriptionProgress(
+                0.0,
+                "Decoding source audio",
+                Path.GetFileName(filePath)));
 
             DecodedAudio audio = DecodeMono(
                 filePath,
                 progress,
                 cancellationToken);
+
+            detailedProgress?.Report(new GuitarTranscriptionProgress(
+                0.15,
+                "Analyzing rhythm and timing",
+                $"Decoded {audio.DurationSeconds:0.0} seconds of audio"));
 
             if (audio.Samples.Length < 256)
             {
@@ -93,6 +275,24 @@ namespace tab_trainer.Services
                     "The recording is effectively silent. Increase the input level or choose another file.");
             }
 
+            DecodedAudio timingAudio =
+                modelResult?.GuitarStemWave is not null
+                    ? DecodeWaveMono(
+                        modelResult.GuitarStemWave,
+                        cancellationToken)
+                    : audio;
+
+            GuitarTimingAnalysis timingAnalysis =
+                new GuitarOnsetTimingService().Analyze(
+                    timingAudio.Samples,
+                    timingAudio.SampleRate,
+                    cancellationToken);
+
+            detailedProgress?.Report(new GuitarTranscriptionProgress(
+                0.18,
+                "Rhythm map complete",
+                $"Detected {timingAnalysis.OnsetCount} onset candidates"));
+
             double[] window = CreateWindow();
             Complex[] fftBuffer = new Complex[FftSize];
             double[] magnitudes = new double[FftSize / 2];
@@ -100,17 +300,66 @@ namespace tab_trainer.Services
             List<double> onsetStrengths = new();
             List<double> pickAttackStrengths = new();
             List<RawNote> completedNotes = new();
-            Dictionary<int, ActiveNote> activeNotes = new();
+
+            DecodedAudio localAnalysisAudio =
+                modelResult?.Succeeded == true
+                    ? timingAudio
+                    : audio;
+
+            double localAnalysisRms = CalculateRms(
+                localAnalysisAudio.Samples);
 
             int frameCount = Math.Max(
                 1,
-                1 + Math.Max(0, audio.Samples.Length - FrameSize) /
+                1 + Math.Max(
+                    0,
+                    localAnalysisAudio.Samples.Length - FrameSize) /
                     HopSize);
 
             double previousRms = 0.0;
             int lastStrongAttackFrame = int.MinValue / 2;
             double hopSeconds =
-                (double)HopSize / audio.SampleRate;
+                (double)HopSize / localAnalysisAudio.SampleRate;
+
+            if (modelResult?.Succeeded == true)
+            {
+                completedNotes.AddRange(
+                    modelResult.Notes.Select(note =>
+                        new RawNote(
+                            note.MidiNote,
+                            note.StartTimeSeconds,
+                            note.DurationSeconds,
+                            Math.Clamp(
+                                note.DetectionEvidence > 0.0
+                                    ? note.DetectionEvidence
+                                    : note.Confidence,
+                                0.0,
+                                1.0),
+                            note.OnsetEvidence >= 0.58,
+                            note.OnsetEvidence,
+                            Math.Max(
+                                note.OnsetEvidence,
+                                note.GuitarModelEvidence * 0.55),
+                            note.MaximumPitchOffsetCents,
+                            note.MinimumPitchOffsetCents,
+                            false,
+                            note.SuggestedStringNumber,
+                            note.SuggestedFret,
+                            note.DurationEvidence,
+                            note.PassSupport,
+                            note.SourceAgreement,
+                            note.GuitarModelEvidence)));
+
+                progress?.Report(0.88);
+                detailedProgress?.Report(new GuitarTranscriptionProgress(
+                    0.88,
+                    "Importing model notes",
+                    $"Processing {completedNotes.Count} confidence-rated notes",
+                    completedNotes.Count,
+                    completedNotes.Count));
+            }
+            List<RawNote> localNotes = new();
+            Dictionary<int, ActiveNote> localActiveNotes = new();
 
             for (int frameIndex = 0;
                  frameIndex < frameCount;
@@ -120,7 +369,7 @@ namespace tab_trainer.Services
 
                 int sampleOffset = frameIndex * HopSize;
                 double frameRms = PrepareSpectrum(
-                    audio.Samples,
+                    localAnalysisAudio.Samples,
                     sampleOffset,
                     window,
                     fftBuffer,
@@ -147,7 +396,7 @@ namespace tab_trainer.Services
                 bool hasRmsAttack =
                     previousRms > 0.0 &&
                     frameRms >= previousRms * 1.3 &&
-                    frameRms - previousRms >= globalRms * 0.08;
+                    frameRms - previousRms >= localAnalysisRms * 0.08;
 
                 bool hasSpectralAttack =
                     previousRms > 0.0 &&
@@ -155,7 +404,7 @@ namespace tab_trainer.Services
                         0.035,
                         recentOnsetMedian * 2.4) &&
                     frameRms >= previousRms * 1.08 &&
-                    frameRms - previousRms >= globalRms * 0.02;
+                    frameRms - previousRms >= localAnalysisRms * 0.02;
 
                 bool isAttack =
                     frameIndex == 0 ||
@@ -179,18 +428,20 @@ namespace tab_trainer.Services
                     frameIndex == 0
                         ? 0.0
                         : (sampleOffset + FrameSize * 0.5) /
-                          audio.SampleRate;
+                          localAnalysisAudio.SampleRate;
 
                 IReadOnlyList<FramePitch> framePitches =
-                    frameRms >= Math.Max(0.0015, globalRms * 0.16)
+                    frameRms >= Math.Max(
+                        0.0015,
+                        localAnalysisRms * 0.16)
                         ? DetectFramePitches(
                             magnitudes,
-                            audio.SampleRate)
+                            localAnalysisAudio.SampleRate)
                         : Array.Empty<FramePitch>();
 
                 UpdateActiveNotes(
-                    activeNotes,
-                    completedNotes,
+                    localActiveNotes,
+                    localNotes,
                     framePitches,
                     frameTimeSeconds,
                     hopSeconds,
@@ -208,31 +459,91 @@ namespace tab_trainer.Services
 
                 if (frameIndex % 16 == 0)
                 {
-                    progress?.Report(
-                        0.15 +
-                        0.72 * frameIndex /
-                        Math.Max(1.0, frameCount));
+                    double detectionStart =
+                        modelResult?.Succeeded == true ? 0.89 : 0.15;
+
+                    double detectionLength =
+                        modelResult?.Succeeded == true ? 0.08 : 0.72;
+
+                    double detectionProgress =
+                        detectionStart +
+                        detectionLength * frameIndex /
+                        Math.Max(1.0, frameCount);
+
+                    progress?.Report(detectionProgress);
+                    detailedProgress?.Report(
+                        new GuitarTranscriptionProgress(
+                            detectionProgress,
+                            modelResult?.Succeeded == true
+                                ? "Recovering model gaps from the guitar stem"
+                                : "Detecting guitar notes",
+                            $"Spectrum frame {frameIndex + 1} of {frameCount}",
+                            frameIndex + 1,
+                            frameCount));
                 }
             }
 
-            foreach (ActiveNote activeNote in activeNotes.Values)
+            foreach (ActiveNote activeNote in localActiveNotes.Values)
             {
                 FinishActiveNote(
                     activeNote,
-                    completedNotes,
+                    localNotes,
                     hopSeconds);
             }
 
-            int tempo = EstimateTempo(
-                onsetStrengths,
-                hopSeconds);
+            if (modelResult?.Succeeded == true)
+            {
+                IReadOnlyList<RawNote> recoveredNotes =
+                    SelectLocalRecoveryNotes(completedNotes, localNotes);
+
+                completedNotes.AddRange(recoveredNotes);
+                detailedProgress?.Report(new GuitarTranscriptionProgress(
+                    0.98,
+                    "Model-gap recovery complete",
+                    $"Recovered {recoveredNotes.Count} strongly supported " +
+                    $"{(recoveredNotes.Count == 1 ? "note" : "notes")} from the isolated guitar stem",
+                    recoveredNotes.Count,
+                    recoveredNotes.Count));
+            }
+            else
+            {
+                completedNotes.AddRange(localNotes);
+            }
+
+            detailedProgress?.Report(new GuitarTranscriptionProgress(
+                0.90,
+                "Building playable guitar tab",
+                "Assigning strings, frets, chords, and techniques"));
 
             GuitarTabDraft draft = BuildDraft(
                 filePath,
                 audio.DurationSeconds,
-                tempo,
+                timingAnalysis,
+                options,
                 completedNotes,
                 cancellationToken);
+
+            detailedProgress?.Report(new GuitarTranscriptionProgress(
+                0.98,
+                "Finalizing transcription",
+                $"Created {draft.Notes.Count} playable tab notes"));
+
+            if (modelResult?.Succeeded == true)
+            {
+                draft.UsedModelBackedAnalysis = true;
+                draft.AnalysisDescription = modelResult.EngineName;
+                draft.VerificationSourceWaveData =
+                    modelResult.GuitarStemWave;
+
+                draft.VerificationSourceDescription =
+                    modelResult.GuitarStemWave is not null
+                        ? "Demucs isolated guitar stem"
+                        : "Original audio";
+            }
+            else if (!string.IsNullOrWhiteSpace(modelResult?.Warning))
+            {
+                draft.AnalysisWarning = modelResult.Warning;
+            }
 
             if (draft.Notes.Count == 0)
             {
@@ -241,7 +552,310 @@ namespace tab_trainer.Services
             }
 
             progress?.Report(1.0);
+            detailedProgress?.Report(new GuitarTranscriptionProgress(
+                1.0,
+                "Transcription complete",
+                $"Finished {draft.Notes.Count} notes"));
             return draft;
+        }
+
+        internal static GuitarTimelineNormalizationSummary
+            NormalizeMusicalTimeline(GuitarTabDraft draft)
+        {
+            ArgumentNullException.ThrowIfNull(draft);
+
+            const double preRollSeconds = 2.0;
+            const double postRollSeconds = 2.0;
+
+            List<GuitarTabNoteDraft> ordered = draft.Notes
+                .OrderBy(note => note.StartTimeSeconds)
+                .ToList();
+
+            if (ordered.Count == 0)
+            {
+                return new GuitarTimelineNormalizationSummary(
+                    0,
+                    0,
+                    0.0,
+                    0.0,
+                    draft.DurationSeconds);
+            }
+
+            double originalDuration = draft.DurationSeconds;
+            double firstDetectedStart = ordered[0].StartTimeSeconds;
+            double musicalStart = firstDetectedStart;
+            double[] onsetTimes = ordered
+                .Select(note => note.StartTimeSeconds)
+                .Distinct()
+                .OrderBy(value => value)
+                .ToArray();
+
+            foreach (double candidateStart in onsetTimes)
+            {
+                const double stableWindowSeconds = 4.0;
+
+                int windowOnsetCount = onsetTimes.Count(value =>
+                    value >= candidateStart &&
+                    value <= candidateStart + stableWindowSeconds);
+
+                int windowNoteCount = ordered.Count(note =>
+                    note.StartTimeSeconds >= candidateStart &&
+                    note.StartTimeSeconds <=
+                        candidateStart + stableWindowSeconds);
+
+                if (windowOnsetCount < 6 || windowNoteCount < 8)
+                {
+                    continue;
+                }
+
+                GuitarTabNoteDraft[] preceding = ordered
+                    .Where(note => note.StartTimeSeconds < candidateStart)
+                    .ToArray();
+
+                if (preceding.Length == 0)
+                {
+                    musicalStart = candidateStart;
+                    break;
+                }
+
+                int precedingOnsetCount = preceding
+                    .Select(note => note.StartTimeSeconds)
+                    .Distinct()
+                    .Count();
+
+                double precedingEnd = preceding.Max(note =>
+                    note.StartTimeSeconds + note.DurationSeconds);
+
+                bool hasSparseDetachedLeadIn =
+                    candidateStart - firstDetectedStart >= 4.0 &&
+                    precedingOnsetCount <= 8 &&
+                    candidateStart - precedingEnd >= 2.0;
+
+                if (hasSparseDetachedLeadIn)
+                {
+                    musicalStart = candidateStart;
+                }
+
+                break;
+            }
+
+            GuitarTabNoteDraft[] leadingRemovals = ordered
+                .Where(note =>
+                    note.StartTimeSeconds < musicalStart - 0.001)
+                .ToArray();
+
+            foreach (GuitarTabNoteDraft note in leadingRemovals)
+            {
+                draft.Notes.Remove(note);
+            }
+
+            ordered = draft.Notes
+                .OrderBy(note => note.StartTimeSeconds)
+                .ToList();
+
+            // Ending decisions are intentionally deferred until the
+            // listen-back pass has compared each candidate note with the
+            // isolated source. Pitch repetition and sparse timing alone are
+            // valid musical choices and must not be treated as artifacts.
+            GuitarTabNoteDraft[] trailingRemovals =
+                Array.Empty<GuitarTabNoteDraft>();
+
+            double finalOriginalEnd = draft.Notes.Count > 0
+                ? draft.Notes.Max(note =>
+                    note.StartTimeSeconds + note.DurationSeconds)
+                : musicalStart;
+
+            double sourceSliceStart = Math.Max(
+                0.0,
+                musicalStart - preRollSeconds);
+
+            double sourceSliceEnd = Math.Min(
+                originalDuration,
+                finalOriginalEnd + postRollSeconds);
+
+            foreach (GuitarTabNoteDraft note in draft.Notes)
+            {
+                note.StartTimeSeconds = Math.Max(
+                    0.0,
+                    note.StartTimeSeconds - sourceSliceStart);
+
+                note.PerformedStartTimeSeconds = Math.Max(
+                    0.0,
+                    note.PerformedStartTimeSeconds - sourceSliceStart);
+            }
+
+            draft.SourceTimeOffsetSeconds += sourceSliceStart;
+            draft.DurationSeconds = Math.Max(
+                0.0,
+                sourceSliceEnd - sourceSliceStart);
+
+            return new GuitarTimelineNormalizationSummary(
+                leadingRemovals.Length,
+                trailingRemovals.Length,
+                sourceSliceStart,
+                Math.Max(0.0, originalDuration - sourceSliceEnd),
+                draft.DurationSeconds);
+        }
+
+        internal static bool RunLocalRecoveryRegression()
+        {
+            RawNote modelNote = new(
+                60,
+                1.00,
+                0.80,
+                0.95,
+                true,
+                0.20,
+                0.20,
+                0.0,
+                0.0,
+                false);
+
+            RawNote gapNote = new(
+                61,
+                0.20,
+                0.35,
+                0.95,
+                true,
+                0.10,
+                0.10,
+                0.0,
+                0.0,
+                false);
+
+            RawNote overlappingNote = gapNote with
+            {
+                StartTimeSeconds = 1.10
+            };
+
+            RawNote missingChordTone = gapNote with
+            {
+                MidiNote = 55,
+                StartTimeSeconds = 1.02
+            };
+
+            RawNote unsupportedHighNote = gapNote with
+            {
+                MidiNote = 72,
+                StartTimeSeconds = 2.20,
+                Confidence = 0.92
+            };
+
+            RawNote weakNote = gapNote with
+            {
+                StartTimeSeconds = 3.20,
+                Confidence = 0.86
+            };
+
+            IReadOnlyList<RawNote> recovered = SelectLocalRecoveryNotes(
+                new[] { modelNote },
+                new[]
+                {
+                    gapNote,
+                    overlappingNote,
+                    missingChordTone,
+                    unsupportedHighNote,
+                    weakNote
+                });
+
+            return recovered.Count == 2 &&
+                recovered.Any(note =>
+                    note.MidiNote == gapNote.MidiNote &&
+                    note.StartTimeSeconds == gapNote.StartTimeSeconds &&
+                    note.LocalStemEvidence >= 0.95) &&
+                recovered.Any(note =>
+                    note.MidiNote == missingChordTone.MidiNote &&
+                    note.StartTimeSeconds ==
+                        missingChordTone.StartTimeSeconds &&
+                    note.LocalStemEvidence >= 0.95);
+        }
+
+        private static IReadOnlyList<RawNote> SelectLocalRecoveryNotes(
+            IReadOnlyList<RawNote> modelNotes,
+            IEnumerable<RawNote> localNotes)
+        {
+            List<RawNote> recovered = new();
+
+            foreach (RawNote candidate in localNotes
+                         .OrderBy(note => note.StartTimeSeconds)
+                         .ThenByDescending(note => note.Confidence))
+            {
+                bool hasStrongLocalEvidence =
+                    candidate.Confidence >= 0.90 &&
+                    candidate.DurationSeconds >= 0.10 &&
+                    Math.Max(
+                        candidate.OnsetStrength,
+                        candidate.PickAttackStrength) >= 0.04;
+
+                if (!hasStrongLocalEvidence)
+                {
+                    continue;
+                }
+
+                if (candidate.MidiNote >= 67 &&
+                    (candidate.Confidence < 0.94 ||
+                     candidate.DurationSeconds < 0.18 ||
+                     Math.Max(
+                         candidate.OnsetStrength,
+                         candidate.PickAttackStrength) < 0.08))
+                {
+                    continue;
+                }
+
+                double candidateEnd =
+                    candidate.StartTimeSeconds +
+                    candidate.DurationSeconds;
+
+                RawNote[] overlappingModelNotes = modelNotes
+                    .Where(existing =>
+                    {
+                        double overlap = Math.Min(
+                                candidateEnd,
+                                existing.StartTimeSeconds +
+                                    existing.DurationSeconds) -
+                            Math.Max(
+                                candidate.StartTimeSeconds,
+                                existing.StartTimeSeconds);
+
+                        return overlap >= Math.Max(
+                            0.06,
+                            Math.Min(
+                                candidate.DurationSeconds,
+                                existing.DurationSeconds) * 0.25);
+                    })
+                    .ToArray();
+
+                int[] upperHarmonicIntervals = { 12, 19, 24, 28, 31 };
+
+                bool canRecoverMissingChordTone =
+                    overlappingModelNotes.Length > 0 &&
+                    candidate.Confidence >= 0.94 &&
+                    candidate.DurationSeconds >= 0.12 &&
+                    Math.Max(
+                        candidate.OnsetStrength,
+                        candidate.PickAttackStrength) >= 0.08 &&
+                    overlappingModelNotes.Any(existing =>
+                        Math.Abs(
+                            existing.StartTimeSeconds -
+                            candidate.StartTimeSeconds) <= 0.12) &&
+                    overlappingModelNotes.All(existing =>
+                        Math.Abs(existing.MidiNote - candidate.MidiNote) >= 3) &&
+                    !overlappingModelNotes.Any(existing =>
+                        candidate.MidiNote > existing.MidiNote &&
+                        upperHarmonicIntervals.Contains(
+                            candidate.MidiNote - existing.MidiNote));
+
+                if (overlappingModelNotes.Length == 0 ||
+                    canRecoverMissingChordTone)
+                {
+                    recovered.Add(candidate with
+                    {
+                        LocalStemEvidence = candidate.Confidence
+                    });
+                }
+            }
+
+            return recovered;
         }
 
         private static DecodedAudio DecodeMono(
@@ -315,6 +929,64 @@ namespace tab_trainer.Services
                             (double)reader.Position / reader.Length,
                             0.0,
                             1.0));
+                }
+            }
+
+            return new DecodedAudio(
+                monoSamples.ToArray(),
+                sampleRate,
+                reader.TotalTime.TotalSeconds);
+        }
+
+        private static DecodedAudio DecodeWaveMono(
+            byte[] waveData,
+            CancellationToken cancellationToken)
+        {
+            using MemoryStream stream = new(waveData, writable: false);
+            using WaveFileReader reader = new(stream);
+
+            ISampleProvider sampleProvider = reader.ToSampleProvider();
+
+            if (sampleProvider.WaveFormat.SampleRate != 44100)
+            {
+                sampleProvider = new WdlResamplingSampleProvider(
+                    sampleProvider,
+                    44100);
+            }
+
+            int channelCount = sampleProvider.WaveFormat.Channels;
+            int sampleRate = sampleProvider.WaveFormat.SampleRate;
+            float[] buffer = new float[
+                Math.Max(
+                    channelCount,
+                    32768 / channelCount * channelCount)];
+
+            List<float> monoSamples = new();
+            int read;
+
+            while ((read = sampleProvider.Read(
+                       buffer,
+                       0,
+                       buffer.Length)) > 0)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                int complete = read - read % channelCount;
+
+                for (int sampleIndex = 0;
+                     sampleIndex < complete;
+                     sampleIndex += channelCount)
+                {
+                    double sum = 0.0;
+
+                    for (int channel = 0;
+                         channel < channelCount;
+                         channel++)
+                    {
+                        sum += buffer[sampleIndex + channel];
+                    }
+
+                    monoSamples.Add((float)(sum / channelCount));
                 }
             }
 
@@ -865,7 +1537,8 @@ namespace tab_trainer.Services
                     activeNote.OnsetStrength,
                     activeNote.PickAttackStrength,
                     activeNote.MaximumPitchOffsetCents,
-                    activeNote.MinimumPitchOffsetCents));
+                    activeNote.MinimumPitchOffsetCents,
+                    true));
         }
 
         private static int EstimateTempo(
@@ -936,52 +1609,95 @@ namespace tab_trainer.Services
         private static GuitarTabDraft BuildDraft(
             string filePath,
             double durationSeconds,
-            int tempo,
+            GuitarTimingAnalysis timingAnalysis,
+            GuitarTranscriptionOptions options,
             IEnumerable<RawNote> rawNotes,
             CancellationToken cancellationToken)
         {
+            int tempo = timingAnalysis.Tempo;
             double gridSeconds = 60.0 / tempo / 4.0;
+
+            GuitarTranscriptionCalibrationProfile calibration =
+                new GuitarTranscriptionFeedbackService()
+                    .LoadCalibrationProfile();
+
+            double baseMinimumConfidence =
+                options.AnalysisMode == GuitarAnalysisMode.HighAccuracy
+                    ? 0.56
+                    : MinimumAcceptedNoteConfidence;
+
+            double calibratedMinimumConfidence = calibration
+                .RecordingCount > 0
+                    ? Math.Clamp(
+                        baseMinimumConfidence +
+                        calibration.FalsePositiveRate * 0.10 -
+                        calibration.MissedNoteRate * 0.10,
+                        0.50,
+                        0.76)
+                    : baseMinimumConfidence;
 
             List<QuantizedNote> quantizedNotes = rawNotes
                 .Where(note =>
                     note.MidiNote >= MinimumMidiNote &&
                     note.MidiNote <= MaximumMidiNote &&
-                    note.Confidence >= MinimumAcceptedNoteConfidence)
+                    note.Confidence >= calibratedMinimumConfidence)
                 .Select(note =>
                 {
-                    double start = Math.Round(
-                        note.StartTimeSeconds / gridSeconds) *
-                        gridSeconds;
+                    double calibratedStartTime = Math.Max(
+                        0.0,
+                        note.StartTimeSeconds +
+                        calibration.TimingBiasSeconds);
 
-                    double quantizedDuration = Math.Max(
-                        gridSeconds,
-                        Math.Round(note.DurationSeconds / gridSeconds) *
-                            gridSeconds);
+                    GuitarAlignedOnset alignedOnset =
+                        timingAnalysis.AlignToAttack(
+                            calibratedStartTime,
+                            note.CompensateCenteredPitchWindow);
+
+                    GuitarQuantizedTime quantizedTime =
+                        timingAnalysis.QuantizeTime(
+                            alignedOnset.TimeSeconds,
+                            options.Quantization);
+
+                    double quantizedDuration =
+                        timingAnalysis.QuantizeDuration(
+                            note.DurationSeconds,
+                            quantizedTime.TimeSeconds,
+                            options.Quantization);
+
+                    double timingConfidence = Math.Clamp(
+                        alignedOnset.Confidence * 0.58 +
+                        quantizedTime.Confidence * 0.42,
+                        0.0,
+                        1.0);
 
                     return new QuantizedNote(
                         note.MidiNote,
-                        Math.Max(0.0, start),
+                        Math.Max(0.0, quantizedTime.TimeSeconds),
                         quantizedDuration,
                         note.Confidence,
+                        note.StartTimeSeconds,
+                        timingConfidence,
+                        quantizedTime.WasQuantized,
+                        quantizedTime.GridName,
                         note.StartsWithStrongAttack,
                         note.OnsetStrength,
                         note.PickAttackStrength,
                         note.MaximumPitchOffsetCents,
-                        note.MinimumPitchOffsetCents);
+                        note.MinimumPitchOffsetCents,
+                        note.SuggestedStringNumber,
+                        note.SuggestedFret,
+                        note.ModelDurationEvidence,
+                        note.PassSupport,
+                        note.SourceAgreement,
+                        note.GuitarModelEvidence,
+                        note.LocalStemEvidence);
                 })
-                .GroupBy(note => new
-                {
-                    StartSlot = (int)Math.Round(
-                        note.StartTimeSeconds / gridSeconds),
-                    note.MidiNote
-                })
-                .Select(group => group
-                    .OrderByDescending(note => note.Confidence)
-                    .ThenByDescending(note => note.DurationSeconds)
-                    .First())
                 .OrderBy(note => note.StartTimeSeconds)
                 .ThenByDescending(note => note.MidiNote)
                 .ToList();
+
+            quantizedNotes = DeduplicatePitchEvents(quantizedNotes);
+            quantizedNotes = NormalizeStrummedChordOnsets(quantizedNotes);
 
             RemoveShortHarmonicBursts(
                 quantizedNotes,
@@ -993,61 +1709,49 @@ namespace tab_trainer.Services
                     " - extracted guitar",
                 SourceFilePath = Path.GetFullPath(filePath),
                 Tempo = tempo,
-                DurationSeconds = durationSeconds
+                DurationSeconds = durationSeconds,
+                TempoConfidence = timingAnalysis.TempoConfidence,
+                AnalysisDescription = options.AnalysisMode ==
+                    GuitarAnalysisMode.HighAccuracy
+                        ? "High Accuracy local analysis"
+                        : "Fast local analysis",
+                RhythmDescription = options.Quantization switch
+                {
+                    GuitarRhythmQuantization.PreservePerformance =>
+                        "Performed timing (not quantized)",
+                    GuitarRhythmQuantization.StrictSixteenth =>
+                        "Strict sixteenth-note grid",
+                    _ =>
+                        "Adaptive straight, triplet, and swing timing"
+                }
             };
 
-            int[] previousFrets =
-            {
-                0,
-                0,
-                0,
-                0,
-                0,
-                0
-            };
+            List<IReadOnlyList<QuantizedNote>> chordGroups = quantizedNotes
+                .GroupBy(note => note.StartTimeSeconds)
+                .Select(group =>
+                    (IReadOnlyList<QuantizedNote>)group
+                        .OrderByDescending(note => note.Confidence)
+                        .Take(MaximumNotesPerFrame)
+                        .OrderByDescending(note => note.MidiNote)
+                        .ToArray())
+                .ToList();
 
-            StringAssignment? previousSingleAssignment = null;
-            double previousSingleEndSeconds = double.NegativeInfinity;
+            IReadOnlyList<IReadOnlyList<StringAssignment>> phraseAssignments =
+                AssignStringsAcrossPhrase(
+                    chordGroups,
+                    gridSeconds,
+                    calibration.RecordingCount > 0
+                        ? calibration.PreferredFret
+                        : null,
+                    cancellationToken);
 
-            foreach (IGrouping<double, QuantizedNote> chordGroup in
-                     quantizedNotes.GroupBy(note => note.StartTimeSeconds))
+            foreach (IReadOnlyList<StringAssignment> assignments in
+                     phraseAssignments)
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                List<QuantizedNote> chordNotes = chordGroup
-                    .OrderByDescending(note => note.Confidence)
-                    .Take(MaximumNotesPerFrame)
-                    .OrderByDescending(note => note.MidiNote)
-                    .ToList();
-
-                QuantizedNote? singleNote =
-                    chordNotes.Count == 1
-                        ? chordNotes[0]
-                        : null;
-
-                LegatoPreference? legatoPreference =
-                    singleNote is not null &&
-                    !HasPickedAttack(singleNote) &&
-                    previousSingleAssignment is not null &&
-                    singleNote.StartTimeSeconds -
-                        previousSingleEndSeconds <=
-                        Math.Max(0.35, gridSeconds * 2.5)
-                        ? new LegatoPreference(
-                            previousSingleAssignment.StringNumber,
-                            previousSingleAssignment.Fret)
-                        : null;
-
-                IReadOnlyList<StringAssignment> assignments =
-                    AssignStrings(
-                        chordNotes,
-                        previousFrets,
-                        legatoPreference);
-
                 foreach (StringAssignment assignment in assignments)
                 {
-                    previousFrets[assignment.StringNumber - 1] =
-                        assignment.Fret;
-
                     draft.Notes.Add(
                         new GuitarTabNoteDraft
                         {
@@ -1058,6 +1762,18 @@ namespace tab_trainer.Services
                             StringNumber = assignment.StringNumber,
                             Fret = assignment.Fret,
                             Confidence = assignment.Note.Confidence,
+                            DetectionConfidence =
+                                assignment.Note.Confidence,
+                            PerformedStartTimeSeconds =
+                                assignment.Note.PerformedStartTimeSeconds,
+                            TimingConfidence =
+                                assignment.Note.TimingConfidence,
+                            DetectionTimingConfidence =
+                                assignment.Note.TimingConfidence,
+                            WasQuantized =
+                                assignment.Note.WasQuantized,
+                            RhythmGrid =
+                                assignment.Note.RhythmGrid,
                             StartsWithStrongAttack =
                                 assignment.Note.StartsWithStrongAttack,
                             OnsetStrength =
@@ -1067,35 +1783,496 @@ namespace tab_trainer.Services
                             MaximumPitchOffsetCents =
                                 assignment.Note.MaximumPitchOffsetCents,
                             MinimumPitchOffsetCents =
-                                assignment.Note.MinimumPitchOffsetCents
+                                assignment.Note.MinimumPitchOffsetCents,
+                            ModelDurationEvidence =
+                                assignment.Note.ModelDurationEvidence,
+                            ModelPassSupport =
+                                assignment.Note.PassSupport,
+                            ModelSourceAgreement =
+                                assignment.Note.SourceAgreement,
+                            GuitarModelEvidence =
+                                assignment.Note.GuitarModelEvidence,
+                            LocalStemEvidence =
+                                assignment.Note.LocalStemEvidence,
+                            SuggestedStringNumber =
+                                assignment.Note.SuggestedStringNumber,
+                            SuggestedFret =
+                                assignment.Note.SuggestedFret
                         });
-                }
-
-                if (assignments.Count == 1)
-                {
-                    previousSingleAssignment = assignments[0];
-                    previousSingleEndSeconds =
-                        assignments[0].Note.StartTimeSeconds +
-                        assignments[0].Note.DurationSeconds;
-                }
-                else
-                {
-                    previousSingleAssignment = null;
-                    previousSingleEndSeconds = double.NegativeInfinity;
                 }
             }
 
             AlignLateChordTones(draft.Notes, gridSeconds);
             MergeUnpickedContinuations(draft.Notes, gridSeconds);
-            ShortenOverlappingStringNotes(draft.Notes, gridSeconds);
+            ShortenOverlappingStringNotes(draft.Notes);
             InferTechniques(draft.Notes, gridSeconds);
+
+            if (options.Quantization ==
+                    GuitarRhythmQuantization.Adaptive &&
+                draft.Notes.Count > 0 &&
+                draft.Notes.All(note => !note.WasQuantized))
+            {
+                draft.RhythmDescription =
+                    "Performed timing preserved because the tempo map was not confident enough to snap safely";
+            }
 
             draft.AverageConfidence =
                 draft.Notes.Count > 0
                     ? draft.Notes.Average(note => note.Confidence)
                     : 0.0;
 
+            draft.AverageTimingConfidence =
+                draft.Notes.Count > 0
+                    ? draft.Notes.Average(note =>
+                        note.TimingConfidence)
+                    : 0.0;
+
             return draft;
+        }
+
+        private static List<QuantizedNote> DeduplicatePitchEvents(
+            IEnumerable<QuantizedNote> notes)
+        {
+            List<QuantizedNote> deduplicated = new();
+
+            foreach (QuantizedNote note in notes
+                         .OrderBy(candidate => candidate.StartTimeSeconds)
+                         .ThenByDescending(candidate => candidate.Confidence))
+            {
+                int duplicateIndex = deduplicated.FindIndex(candidate =>
+                    candidate.MidiNote == note.MidiNote &&
+                    Math.Abs(
+                        candidate.StartTimeSeconds -
+                        note.StartTimeSeconds) <= 0.035);
+
+                if (duplicateIndex < 0)
+                {
+                    deduplicated.Add(note);
+                    continue;
+                }
+
+                QuantizedNote existing = deduplicated[duplicateIndex];
+
+                if (note.Confidence > existing.Confidence ||
+                    note.DurationSeconds > existing.DurationSeconds * 1.5)
+                {
+                    deduplicated[duplicateIndex] = note;
+                }
+            }
+
+            return deduplicated
+                .OrderBy(note => note.StartTimeSeconds)
+                .ThenByDescending(note => note.MidiNote)
+                .ToList();
+        }
+
+        private static List<QuantizedNote> NormalizeStrummedChordOnsets(
+            IReadOnlyList<QuantizedNote> notes)
+        {
+            const double maximumStrumSpreadSeconds = 0.075;
+            List<QuantizedNote> normalized = new();
+            int index = 0;
+
+            while (index < notes.Count)
+            {
+                QuantizedNote first = notes[index];
+                List<QuantizedNote> cluster = new() { first };
+                int nextIndex = index + 1;
+
+                while (nextIndex < notes.Count &&
+                       notes[nextIndex].StartTimeSeconds -
+                           first.StartTimeSeconds <=
+                       maximumStrumSpreadSeconds)
+                {
+                    if (notes[nextIndex].MidiNote != first.MidiNote &&
+                        cluster.All(existing =>
+                            existing.MidiNote != notes[nextIndex].MidiNote))
+                    {
+                        cluster.Add(notes[nextIndex]);
+                    }
+
+                    nextIndex++;
+                }
+
+                bool isSustainedChord =
+                    cluster.Count >= 2 &&
+                    cluster.Count(note =>
+                        note.DurationSeconds >= 0.10) >= 2;
+
+                if (isSustainedChord)
+                {
+                    double chordStart = cluster.Min(note =>
+                        note.StartTimeSeconds);
+
+                    foreach (QuantizedNote note in cluster)
+                    {
+                        double originalEnd =
+                            note.StartTimeSeconds + note.DurationSeconds;
+
+                        normalized.Add(
+                            note with
+                            {
+                                StartTimeSeconds = chordStart,
+                                DurationSeconds = Math.Max(
+                                    0.04,
+                                    originalEnd - chordStart)
+                            });
+                    }
+
+                    index = nextIndex;
+                }
+                else
+                {
+                    normalized.Add(first);
+                    index++;
+                }
+            }
+
+            return normalized
+                .OrderBy(note => note.StartTimeSeconds)
+                .ThenByDescending(note => note.MidiNote)
+                .ToList();
+        }
+
+        private static IReadOnlyList<IReadOnlyList<StringAssignment>>
+            AssignStringsAcrossPhrase(
+                IReadOnlyList<IReadOnlyList<QuantizedNote>> chordGroups,
+                double gridSeconds,
+                double? preferredFret,
+                CancellationToken cancellationToken)
+        {
+            if (chordGroups.Count == 0)
+            {
+                return Array.Empty<IReadOnlyList<StringAssignment>>();
+            }
+
+            List<IReadOnlyList<ChordAssignmentCandidate>> layers = new();
+
+            foreach (IReadOnlyList<QuantizedNote> chordGroup in chordGroups)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                IReadOnlyList<ChordAssignmentCandidate> candidates =
+                    GenerateChordAssignmentCandidates(
+                        chordGroup,
+                        preferredFret);
+
+                if (candidates.Count == 0)
+                {
+                    layers.Add(
+                        new[]
+                        {
+                            new ChordAssignmentCandidate(
+                                Array.Empty<StringAssignment>(),
+                                8.0,
+                                0.0)
+                        });
+                }
+                else
+                {
+                    layers.Add(candidates);
+                }
+            }
+
+            List<double[]> costs = new(layers.Count);
+            List<int[]> previousCandidateIndexes = new(layers.Count);
+
+            double[] firstCosts = layers[0]
+                .Select(candidate => candidate.IntrinsicCost)
+                .ToArray();
+
+            costs.Add(firstCosts);
+            previousCandidateIndexes.Add(
+                Enumerable.Repeat(-1, firstCosts.Length).ToArray());
+
+            for (int layerIndex = 1;
+                 layerIndex < layers.Count;
+                 layerIndex++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                IReadOnlyList<ChordAssignmentCandidate> currentLayer =
+                    layers[layerIndex];
+
+                IReadOnlyList<ChordAssignmentCandidate> previousLayer =
+                    layers[layerIndex - 1];
+
+                double[] currentCosts = Enumerable
+                    .Repeat(double.PositiveInfinity, currentLayer.Count)
+                    .ToArray();
+
+                int[] currentPrevious = Enumerable
+                    .Repeat(-1, currentLayer.Count)
+                    .ToArray();
+
+                for (int currentIndex = 0;
+                     currentIndex < currentLayer.Count;
+                     currentIndex++)
+                {
+                    for (int previousIndex = 0;
+                         previousIndex < previousLayer.Count;
+                         previousIndex++)
+                    {
+                        double candidateCost =
+                            costs[layerIndex - 1][previousIndex] +
+                            currentLayer[currentIndex].IntrinsicCost +
+                            CalculatePhraseTransitionCost(
+                                previousLayer[previousIndex],
+                                currentLayer[currentIndex],
+                                gridSeconds);
+
+                        if (candidateCost < currentCosts[currentIndex])
+                        {
+                            currentCosts[currentIndex] = candidateCost;
+                            currentPrevious[currentIndex] = previousIndex;
+                        }
+                    }
+                }
+
+                costs.Add(currentCosts);
+                previousCandidateIndexes.Add(currentPrevious);
+            }
+
+            int selectedCandidateIndex = Array.IndexOf(
+                costs[^1],
+                costs[^1].Min());
+
+            IReadOnlyList<StringAssignment>[] selected =
+                new IReadOnlyList<StringAssignment>[layers.Count];
+
+            for (int layerIndex = layers.Count - 1;
+                 layerIndex >= 0;
+                 layerIndex--)
+            {
+                selected[layerIndex] =
+                    layers[layerIndex][selectedCandidateIndex].Assignments;
+
+                selectedCandidateIndex =
+                    previousCandidateIndexes[layerIndex]
+                        [selectedCandidateIndex];
+
+                if (layerIndex > 0 && selectedCandidateIndex < 0)
+                {
+                    selectedCandidateIndex = 0;
+                }
+            }
+
+            return selected;
+        }
+
+        private static IReadOnlyList<ChordAssignmentCandidate>
+            GenerateChordAssignmentCandidates(
+                IReadOnlyList<QuantizedNote> notes,
+                double? preferredFret)
+        {
+            List<QuantizedNote> confidenceOrder = notes
+                .OrderByDescending(note => note.Confidence)
+                .ToList();
+
+            List<ChordAssignmentCandidate> candidates = new();
+
+            for (int retainedNoteCount = confidenceOrder.Count;
+                 retainedNoteCount >= 1;
+                 retainedNoteCount--)
+            {
+                List<QuantizedNote> retainedNotes = confidenceOrder
+                    .Take(retainedNoteCount)
+                    .OrderByDescending(note => note.MidiNote)
+                    .ToList();
+
+                double droppedConfidence = confidenceOrder
+                    .Skip(retainedNoteCount)
+                    .Sum(note => note.Confidence);
+
+                Search(
+                    noteIndex: 0,
+                    usedStrings: new HashSet<int>(),
+                    assignments: new List<StringAssignment>());
+
+                if (candidates.Count >= 24 &&
+                    retainedNoteCount == confidenceOrder.Count)
+                {
+                    break;
+                }
+
+                void Search(
+                    int noteIndex,
+                    HashSet<int> usedStrings,
+                    List<StringAssignment> assignments)
+                {
+                    if (candidates.Count > 192)
+                    {
+                        return;
+                    }
+
+                    if (noteIndex >= retainedNotes.Count)
+                    {
+                        int[] frets = assignments
+                            .Where(assignment => assignment.Fret > 0)
+                            .Select(assignment => assignment.Fret)
+                            .ToArray();
+
+                        double centerFret = frets.Length > 0
+                            ? frets.Average()
+                            : 0.0;
+
+                        int fretSpan = frets.Length > 0
+                            ? frets.Max() - frets.Min()
+                            : 0;
+
+                        double intrinsicCost =
+                            droppedConfidence * 2.8 +
+                            centerFret * 0.018 +
+                            Math.Max(0, fretSpan - 5) * 0.34 +
+                            (preferredFret is not null
+                                ? Math.Abs(
+                                    centerFret - preferredFret.Value) *
+                                    0.012
+                                : 0.0) +
+                            assignments.Sum(assignment =>
+                            {
+                                int? suggestedString = assignment.Note
+                                    .SuggestedStringNumber;
+
+                                int? suggestedFret = assignment.Note
+                                    .SuggestedFret;
+
+                                if (suggestedString is null ||
+                                    suggestedFret is null)
+                                {
+                                    return 0.0;
+                                }
+
+                                bool agrees =
+                                    assignment.StringNumber ==
+                                        suggestedString.Value &&
+                                    assignment.Fret == suggestedFret.Value;
+
+                                return agrees
+                                    ? -0.72 * assignment.Note
+                                        .GuitarModelEvidence
+                                    : 0.95 * assignment.Note
+                                        .GuitarModelEvidence;
+                            });
+
+                        candidates.Add(
+                            new ChordAssignmentCandidate(
+                                assignments.ToArray(),
+                                intrinsicCost,
+                                centerFret));
+
+                        return;
+                    }
+
+                    QuantizedNote note = retainedNotes[noteIndex];
+
+                    for (int stringNumber = 1;
+                         stringNumber <= StandardTuning.Length;
+                         stringNumber++)
+                    {
+                        if (usedStrings.Contains(stringNumber))
+                        {
+                            continue;
+                        }
+
+                        int fret = note.MidiNote -
+                            StandardTuning[stringNumber - 1];
+
+                        if (fret < 0 || fret > MaximumFret)
+                        {
+                            continue;
+                        }
+
+                        usedStrings.Add(stringNumber);
+                        assignments.Add(
+                            new StringAssignment(
+                                note,
+                                stringNumber,
+                                fret));
+
+                        Search(
+                            noteIndex + 1,
+                            usedStrings,
+                            assignments);
+
+                        assignments.RemoveAt(assignments.Count - 1);
+                        usedStrings.Remove(stringNumber);
+                    }
+                }
+            }
+
+            return candidates
+                .OrderBy(candidate => candidate.IntrinsicCost)
+                .ThenByDescending(candidate => candidate.Assignments.Count)
+                .Take(32)
+                .ToArray();
+        }
+
+        private static double CalculatePhraseTransitionCost(
+            ChordAssignmentCandidate previous,
+            ChordAssignmentCandidate current,
+            double gridSeconds)
+        {
+            if (previous.Assignments.Count == 0 ||
+                current.Assignments.Count == 0)
+            {
+                return 1.0;
+            }
+
+            double cost = Math.Abs(
+                current.CenterFret - previous.CenterFret) * 0.11;
+
+            foreach (StringAssignment assignment in current.Assignments)
+            {
+                StringAssignment? samePitch = previous.Assignments
+                    .FirstOrDefault(candidate =>
+                        candidate.Note.MidiNote == assignment.Note.MidiNote);
+
+                if (samePitch is not null)
+                {
+                    cost += samePitch.StringNumber == assignment.StringNumber
+                        ? -0.24
+                        : 0.20;
+                }
+            }
+
+            if (previous.Assignments.Count == 1 &&
+                current.Assignments.Count == 1)
+            {
+                StringAssignment previousNote = previous.Assignments[0];
+                StringAssignment currentNote = current.Assignments[0];
+                double gap = currentNote.Note.StartTimeSeconds -
+                    (previousNote.Note.StartTimeSeconds +
+                     previousNote.Note.DurationSeconds);
+
+                bool isLegatoCandidate =
+                    !HasPickedAttack(currentNote.Note) &&
+                    gap <= Math.Max(0.14, gridSeconds * 1.25) &&
+                    Math.Abs(currentNote.Fret - previousNote.Fret) <= 7;
+
+                if (isLegatoCandidate)
+                {
+                    cost += currentNote.StringNumber ==
+                        previousNote.StringNumber
+                            ? -0.75
+                            : 1.20;
+                }
+            }
+
+            foreach (StringAssignment assignment in current.Assignments)
+            {
+                StringAssignment? sameString = previous.Assignments
+                    .FirstOrDefault(candidate =>
+                        candidate.StringNumber == assignment.StringNumber);
+
+                if (sameString is not null)
+                {
+                    cost += Math.Abs(
+                        assignment.Fret - sameString.Fret) * 0.035;
+                }
+            }
+
+            return cost;
         }
 
         private static void RemoveShortHarmonicBursts(
@@ -1249,8 +2426,7 @@ namespace tab_trainer.Services
         }
 
         private static void ShortenOverlappingStringNotes(
-            IEnumerable<GuitarTabNoteDraft> notes,
-            double minimumDurationSeconds)
+            IEnumerable<GuitarTabNoteDraft> notes)
         {
             foreach (IGrouping<int, GuitarTabNoteDraft> stringGroup in
                      notes.GroupBy(note => note.StringNumber))
@@ -1271,10 +2447,9 @@ namespace tab_trainer.Services
                         continue;
                     }
 
-                    current.DurationSeconds = Math.Max(
-                        minimumDurationSeconds,
+                    current.DurationSeconds =
                         next.StartTimeSeconds -
-                        current.StartTimeSeconds);
+                        current.StartTimeSeconds;
                 }
             }
         }
@@ -1442,15 +2617,43 @@ namespace tab_trainer.Services
                         continue;
                     }
 
+                    double pitchExcursionCents =
+                        current.MaximumPitchOffsetCents -
+                        current.MinimumPitchOffsetCents;
+
+                    double requiredBendContourCents = Math.Max(
+                        75.0,
+                        fretChange * 65.0);
+
                     bool isUpwardBend =
                         fretChange > 0 &&
                         fretChange <= 4 &&
-                        current.MaximumPitchOffsetCents >= 25.0;
+                        current.DurationSeconds >= 0.20 &&
+                        current.MaximumPitchOffsetCents >=
+                            requiredBendContourCents &&
+                        current.MaximumPitchOffsetCents >=
+                            Math.Abs(
+                                current.MinimumPitchOffsetCents) * 1.60;
 
                     if (isUpwardBend)
                     {
                         current.IsBend = true;
                         current.BendSemitones = fretChange;
+                        next.IsLegatoDestination = true;
+                        continue;
+                    }
+
+                    bool isContinuousSlide =
+                        current.DurationSeconds >= 0.16 &&
+                        Math.Abs(fretChange) >= 2 &&
+                        pitchExcursionCents >= 20.0 &&
+                        (current.MaximumPitchOffsetCents >= 15.0 ||
+                         current.MinimumPitchOffsetCents <= -15.0);
+
+                    if (isContinuousSlide)
+                    {
+                        current.IsSlide = true;
+                        current.SlideSemitones = fretChange;
                         next.IsLegatoDestination = true;
                         continue;
                     }
@@ -1466,6 +2669,40 @@ namespace tab_trainer.Services
 
                     next.IsLegatoDestination = true;
                 }
+            }
+
+            foreach (GuitarTabNoteDraft note in allNotes)
+            {
+                double pitchExcursionCents =
+                    note.MaximumPitchOffsetCents -
+                    note.MinimumPitchOffsetCents;
+
+                bool hasOneSidedBendContour =
+                    !note.IsSlide &&
+                    onsetSizes[note.StartTimeSeconds] == 1 &&
+                    note.DurationSeconds >= 0.22 &&
+                    note.MaximumPitchOffsetCents >= 80.0 &&
+                    note.MaximumPitchOffsetCents >=
+                        Math.Abs(note.MinimumPitchOffsetCents) * 1.80;
+
+                if (!note.IsBend && hasOneSidedBendContour)
+                {
+                    note.IsBend = true;
+                    note.BendSemitones = Math.Clamp(
+                        Math.Round(
+                            note.MaximumPitchOffsetCents / 50.0) /
+                        2.0,
+                        0.5,
+                        4.0);
+                }
+
+                note.HasVibrato =
+                    !note.IsBend &&
+                    !note.IsSlide &&
+                    note.DurationSeconds >= 0.22 &&
+                    pitchExcursionCents is >= 24.0 and <= 180.0 &&
+                    note.MaximumPitchOffsetCents >= 8.0 &&
+                    note.MinimumPitchOffsetCents <= -8.0;
             }
 
             CollapseBendChains(notes, gridSeconds);
@@ -1570,23 +2807,47 @@ namespace tab_trainer.Services
             double OnsetStrength,
             double PickAttackStrength,
             double MaximumPitchOffsetCents,
-            double MinimumPitchOffsetCents);
+            double MinimumPitchOffsetCents,
+            bool CompensateCenteredPitchWindow,
+            int? SuggestedStringNumber = null,
+            int? SuggestedFret = null,
+            double ModelDurationEvidence = 0.0,
+            double PassSupport = 0.0,
+            double SourceAgreement = 0.0,
+            double GuitarModelEvidence = 0.0,
+            double LocalStemEvidence = 0.0);
 
         private sealed record QuantizedNote(
             int MidiNote,
             double StartTimeSeconds,
             double DurationSeconds,
             double Confidence,
+            double PerformedStartTimeSeconds,
+            double TimingConfidence,
+            bool WasQuantized,
+            string RhythmGrid,
             bool StartsWithStrongAttack,
             double OnsetStrength,
             double PickAttackStrength,
             double MaximumPitchOffsetCents,
-            double MinimumPitchOffsetCents);
+            double MinimumPitchOffsetCents,
+            int? SuggestedStringNumber = null,
+            int? SuggestedFret = null,
+            double ModelDurationEvidence = 0.0,
+            double PassSupport = 0.0,
+            double SourceAgreement = 0.0,
+            double GuitarModelEvidence = 0.0,
+            double LocalStemEvidence = 0.0);
 
         private sealed record StringAssignment(
             QuantizedNote Note,
             int StringNumber,
             int Fret);
+
+        private sealed record ChordAssignmentCandidate(
+            IReadOnlyList<StringAssignment> Assignments,
+            double IntrinsicCost,
+            double CenterFret);
 
         private sealed record LegatoPreference(
             int StringNumber,
@@ -1618,5 +2879,41 @@ namespace tab_trainer.Services
 
             public double MinimumPitchOffsetCents { get; set; }
         }
+    }
+
+    internal sealed record GuitarSongTimingDiagnostic(
+        double DurationSeconds,
+        int SampleRate,
+        double OverallRms,
+        double NoiseFloorRms,
+        double TypicalPeakRms,
+        double ActiveThresholdRms,
+        double? FirstActiveTimeSeconds,
+        double? LastActiveTimeSeconds,
+        int GlobalTempo,
+        double GlobalTempoConfidence,
+        int OnsetCount,
+        double? FirstOnsetTimeSeconds,
+        double? LastOnsetTimeSeconds,
+        IReadOnlyList<GuitarTempoSegmentDiagnostic> TempoSegments);
+
+    internal sealed record GuitarTempoSegmentDiagnostic(
+        double StartTimeSeconds,
+        double EndTimeSeconds,
+        int Tempo,
+        double Confidence);
+
+    internal sealed record GuitarTimelineNormalizationSummary(
+        int RemovedLeadingNoteCount,
+        int RemovedTrailingNoteCount,
+        double SourceOffsetSeconds,
+        double RemovedTrailingSeconds,
+        double DurationSeconds)
+    {
+        public bool Changed =>
+            RemovedLeadingNoteCount > 0 ||
+            RemovedTrailingNoteCount > 0 ||
+            SourceOffsetSeconds > 0.001 ||
+            RemovedTrailingSeconds > 0.001;
     }
 }

@@ -31,6 +31,8 @@
 
         public bool IsSlide { get; set; }
 
+        public double SlideSemitones { get; set; }
+
         public bool IsBend { get; set; }
 
         public double BendSemitones { get; set; }

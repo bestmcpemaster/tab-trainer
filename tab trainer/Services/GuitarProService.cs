@@ -229,10 +229,35 @@ namespace tab_trainer.Services
                 alphaTabNote.SlideOrigin is not null ||
                 alphaTabNote.SlideTarget is not null;
 
+            double slideSemitones =
+                alphaTabNote.SlideTarget is not null
+                    ? alphaTabNote.SlideTarget.Fret - alphaTabNote.Fret
+                    : 0.0;
+
             bool hasVibrato =
                 !Equals(
                     alphaTabNote.Vibrato,
                     default(VibratoType));
+
+            bool isHammerPullOrigin =
+                alphaTabNote.IsHammerPullOrigin;
+
+            double destinationFret =
+                alphaTabNote.HammerPullDestination?.Fret ??
+                alphaTabNote.Fret;
+
+            bool isHammerOn =
+                isHammerPullOrigin &&
+                destinationFret > alphaTabNote.Fret;
+
+            bool isPullOff =
+                isHammerPullOrigin &&
+                destinationFret < alphaTabNote.Fret;
+
+            double bendSemitones =
+                alphaTabNote.MaxBendPoint is BendPoint bendPoint
+                    ? Math.Max(0.0, bendPoint.Value / 2.0)
+                    : 0.0;
 
             return new SongNote
             {
@@ -260,16 +285,22 @@ namespace tab_trainer.Services
                     alphaTabNote.IsTieOrigin,
 
                 IsHammerOn =
-                    alphaTabNote.IsHammerPullOrigin,
+                    isHammerOn,
 
                 IsPullOff =
-                    alphaTabNote.IsHammerPullDestination,
+                    isPullOff,
 
                 IsSlide =
                     hasSlide,
 
+                SlideSemitones =
+                    slideSemitones,
+
                 IsBend =
                     alphaTabNote.HasBend,
+
+                BendSemitones =
+                    bendSemitones,
 
                 IsPalmMuted =
                     alphaTabNote.IsPalmMute,
